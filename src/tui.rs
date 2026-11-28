@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
@@ -31,6 +31,7 @@ use crate::vault::{write_secure_file, Category, VaultEntry, VaultSession, VaultT
 
 const AUTO_LOCK_SECS: u64 = 300; // 5 minutes
 
+#[allow(clippy::large_enum_variant)] // single live instance; boxing buys nothing
 enum Screen {
     CreateVault(CreateVaultState),
     Unlock(UnlockState),
@@ -191,7 +192,7 @@ enum LoopAction {
     Quit,
 }
 
-fn initial_screen(vault_path: &PathBuf, keyfile_path: Option<&PathBuf>) -> Screen {
+fn initial_screen(vault_path: &Path, keyfile_path: Option<&PathBuf>) -> Screen {
     let kf_str = keyfile_path
         .map(|p| p.display().to_string())
         .unwrap_or_default();
@@ -221,7 +222,7 @@ fn initial_screen(vault_path: &PathBuf, keyfile_path: Option<&PathBuf>) -> Scree
 fn handle_key(
     key: KeyEvent,
     screen: &mut Screen,
-    vault_path: &PathBuf,
+    vault_path: &Path,
     default_keyfile: Option<&PathBuf>,
 ) -> LoopAction {
     match screen {
@@ -281,7 +282,7 @@ fn handle_key(
                 };
 
                 match VaultSession::create(
-                    vault_path.clone(),
+                    vault_path.to_path_buf(),
                     state.password.as_bytes(),
                     kf_bytes.as_deref().map(|v| v.as_slice()),
                     KdfParams::default(),
@@ -346,7 +347,7 @@ fn handle_key(
                 };
 
                 let attempt = VaultSession::open_with_2fa(
-                    vault_path.clone(),
+                    vault_path.to_path_buf(),
                     state.password.as_bytes(),
                     kf_bytes.as_deref().map(|v| v.as_slice()),
                     || Err(VaultError::TotpRequired),
@@ -396,7 +397,7 @@ fn handle_key(
             KeyCode::Enter => {
                 let code = state.code.clone();
                 match VaultSession::open_with_2fa(
-                    vault_path.clone(),
+                    vault_path.to_path_buf(),
                     state.password.as_bytes(),
                     state.keyfile_bytes.as_deref().map(|v| v.as_slice()),
                     || Ok(code),
@@ -570,10 +571,8 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                 KeyCode::Backspace => {
                     active_form_field_mut(form).pop();
                 }
-                KeyCode::Char(c) => {
-                    if form.active_field != 1 {
-                        active_form_field_mut(form).push(c);
-                    }
+                KeyCode::Char(c) if form.active_field != 1 => {
+                    active_form_field_mut(form).push(c);
                 }
                 _ => {}
             }
@@ -808,7 +807,7 @@ fn save_entry_form(dash: &mut DashboardState) {
     }
 }
 
-fn draw_screen(f: &mut Frame, screen: &Screen, vault_path: &PathBuf) {
+fn draw_screen(f: &mut Frame, screen: &Screen, vault_path: &Path) {
     match screen {
         Screen::CreateVault(state) => draw_create_vault(f, state, vault_path),
         Screen::Unlock(state) => draw_unlock(f, state, vault_path),
@@ -817,7 +816,7 @@ fn draw_screen(f: &mut Frame, screen: &Screen, vault_path: &PathBuf) {
     }
 }
 
-fn draw_create_vault(f: &mut Frame, state: &CreateVaultState, vault_path: &PathBuf) {
+fn draw_create_vault(f: &mut Frame, state: &CreateVaultState, vault_path: &Path) {
     let area = centered_rect(64, 55, f.area());
     let block = Block::default()
         .title(" 🔐 Byte Vault — Initialize New Vault ")
@@ -858,7 +857,7 @@ fn draw_create_vault(f: &mut Frame, state: &CreateVaultState, vault_path: &PathB
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
-fn draw_unlock(f: &mut Frame, state: &UnlockState, vault_path: &PathBuf) {
+fn draw_unlock(f: &mut Frame, state: &UnlockState, vault_path: &Path) {
     let area = centered_rect(60, 45, f.area());
     let block = Block::default()
         .title(" 🔐 Byte Vault — Unlock ")

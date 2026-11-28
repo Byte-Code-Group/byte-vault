@@ -88,7 +88,7 @@ pub fn estimate_entropy_bits(password: &str) -> f64 {
     let has_symbol = password
         .chars()
         .any(|c| !c.is_ascii_alphanumeric() && c.is_ascii());
-    let has_unicode = password.chars().any(|c| !c.is_ascii());
+    let has_unicode = !password.is_ascii();
 
     let mut pool = 0usize;
     if has_lower {

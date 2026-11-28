@@ -299,7 +299,7 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
             };
             let pw = generate_password(opts);
             let bits = estimate_entropy_bits(&pw);
-            println!("{}  ({:.0} bits - {})", &*pw, bits, strength_label(bits));
+            println!("{}  ({:.0} bits - {})", *pw, bits, strength_label(bits));
             if copy {
                 copy_with_auto_clear(&pw, 20)?;
                 println!("Copied to clipboard (auto-clears in 20s).");
