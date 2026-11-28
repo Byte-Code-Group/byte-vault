@@ -1,0 +1,35 @@
+[package]
+name = "byte-vault-desktop"
+version = "0.1.0"
+description = "Byte Vault — Gerenciador de senhas offline e autenticador 2FA"
+authors = ["Byte Code Group"]
+license = "MIT"
+repository = "https://github.com/Byte-Code-Group/byte-vault"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "byte_vault_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+byte-vault = { path = ".." }
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1.10", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+zeroize = "1.8"
+qrcode = "0.14"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

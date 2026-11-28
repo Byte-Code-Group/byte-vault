@@ -38,10 +38,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Launch the native Desktop GUI (default)
-    Gui,
-
-    /// Launch the interactive terminal UI
+    /// Launch the interactive terminal UI (default)
     Tui,
 
     /// Initialize a new encrypted vault
@@ -242,8 +239,7 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
     let vault_path = cli.vault.unwrap_or_else(default_vault_path);
     let keyfile_path = cli.keyfile;
 
-    match cli.command.unwrap_or(Commands::Gui) {
-        Commands::Gui => crate::gui::run_gui(vault_path, keyfile_path),
+    match cli.command.unwrap_or(Commands::Tui) {
         Commands::Tui => crate::tui::run_tui(vault_path, keyfile_path),
         Commands::Init {
             with_keyfile,

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Byte Vault</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <!-- ========== AUTH / UNLOCK / CREATE SCREEN ========== -->
+  <div id="auth-view" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="img/logo.png" alt="Byte Vault" />
+        <div>
+          <h1>Byte Vault</h1>
+          <p class="muted">Cofre de Senhas Offline &amp; Autenticador 2FA</p>
+        </div>
+      </div>
+
+      <div class="vault-path-row">
+        <span id="auth-vault-path" class="path-chip" title=""></span>
+        <button id="btn-switch-vault" class="btn-ghost btn-sm" type="button">Trocar cofre</button>
+      </div>
+
+      <!-- Create Vault Form -->
+      <form id="create-form" class="auth-form hidden">
+        <div class="badge-info">Nenhum cofre encontrado neste caminho. Crie sua senha mestra abaixo.</div>
+        <label class="field">
+          <span>Senha Mestra</span>
+          <div class="input-group">
+            <input id="create-pw" type="password" placeholder="Crie uma senha forte" autocomplete="new-password" required />
+            <button type="button" class="btn-icon toggle-pw" data-target="create-pw">👁</button>
+          </div>
+        </label>
+        <label class="field">
+          <span>Confirmar Senha Mestra</span>
+          <input id="create-pw-confirm" type="password" placeholder="Repita a senha mestra" autocomplete="new-password" required />
+        </label>
+        <label class="field">
+          <span>Keyfile Criptográfico (Opcional · 2FA de Hardware/Arquivo)</span>
+          <div class="input-group">
+            <input id="create-keyfile" type="text" placeholder="Opcional: caminho para arquivo .key" />
+            <button id="btn-create-kf-browse" type="button" class="btn-ghost btn-sm">Gerar / Escolher</button>
+          </div>
+        </label>
+        <div id="create-error" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary btn-block">Criar Cofre Criptografado</button>
+      </form>
+
+      <!-- Unlock Vault Form -->
+      <form id="unlock-form" class="auth-form hidden">
+        <label class="field">
+          <span>Senha Mestra</span>
+          <div class="input-group">
+            <input id="unlock-pw" type="password" placeholder="Digite sua senha mestra" autocomplete="current-password" required />
+            <button type="button" class="btn-icon toggle-pw" data-target="unlock-pw">👁</button>
+          </div>
+        </label>
+        <label id="unlock-kf-group" class="field hidden">
+          <span>Keyfile Obrigatório</span>
+          <div class="input-group">
+            <input id="unlock-keyfile" type="text" placeholder="Selecione o arquivo .key" />
+            <button id="btn-unlock-kf-browse" type="button" class="btn-ghost btn-sm">Procurar</button>
+          </div>
+        </label>
+        <label id="unlock-2fa-group" class="field hidden">
+          <span>Código 2FA (TOTP ou Código de Recuperação)</span>
+          <input id="unlock-2fa" type="text" placeholder="000000 ou ABCD-EFGH-IJKL" autocomplete="one-time-code" />
+        </label>
+        <div id="unlock-error" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary btn-block">Desbloquear Cofre</button>
+      </form>
+
+      <div class="auth-footer">
+        <span>Argon2id · XChaCha20-Poly1305 · 100% Offline</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== MAIN APP SHELL ========== -->
+  <div id="app-view" class="app hidden">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="img/logo.png" alt="Byte Vault" />
+        <div>
+          <b>Byte Vault</b>
+          <small id="sidebar-count" class="num">0 credenciais</small>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-filter="all">
+          <span class="nav-ico">🔐</span> Todos os itens
+        </button>
+        <button class="nav-item" data-filter="favorites">
+          <span class="nav-ico">★</span> Favoritos
+        </button>
+        <div class="nav-sep">Categorias</div>
+        <button class="nav-item" data-filter="Login"><span class="nav-ico">🌐</span> Logins</button>
+        <button class="nav-item" data-filter="Email"><span class="nav-ico">✉️</span> E-mails</button>
+        <button class="nav-item" data-filter="Card"><span class="nav-ico">💳</span> Cartões</button>
+        <button class="nav-item" data-filter="API Key"><span class="nav-ico">🔑</span> Chaves API</button>
+        <button class="nav-item" data-filter="Note"><span class="nav-ico">📝</span> Notas</button>
+        <button class="nav-item" data-filter="Other"><span class="nav-ico">📦</span> Outros</button>
+
+        <div class="nav-sep">Ferramentas</div>
+        <button id="nav-generator" class="nav-item">
+          <span class="nav-ico">🎲</span> Gerador de Senhas
+        </button>
+        <button id="nav-2fa" class="nav-item">
+          <span class="nav-ico">🛡️</span> Segurança 2FA
+          <span id="badge-2fa" class="pill off">OFF</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="lock-timer">
+          <span class="dot-ok"></span>
+          <span id="auto-lock-label" class="num">Auto-bloqueio 05:00</span>
+        </div>
+        <button id="btn-lock" class="btn-ghost btn-block" type="button">🔒 Bloquear Cofre</button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main">
+      <header class="topbar">
+        <div class="search-wrap">
+          <span class="search-ico">🔍</span>
+          <input id="search-input" type="search" placeholder="Buscar por título, e-mail, usuário, URL ou tag..." />
+        </div>
+        <button id="btn-new-entry" class="btn-primary" type="button">+ Nova Credencial</button>
+      </header>
+
+      <section class="workspace">
+        <!-- Entry List -->
+        <div class="list-pane">
+          <div id="entry-list" class="entry-list"></div>
+        </div>
+
+        <!-- Entry Detail -->
+        <div class="detail-pane">
+          <div id="detail-empty" class="detail-empty">
+            <img src="img/logo.png" alt="" />
+            <h3>Selecione uma credencial</h3>
+            <p class="muted">Escolha um item à esquerda ou clique em <b>+ Nova Credencial</b> para começar.</p>
+          </div>
+          <div id="detail-card" class="detail-card hidden"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========== MODAL: ADD / EDIT ENTRY ========== -->
+  <div id="modal-entry" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modal-entry-title">Nova Credencial</h3>
+        <button class="btn-icon modal-close" data-close="modal-entry" type="button">✕</button>
+      </div>
+      <form id="entry-form" class="modal-body">
+        <input id="ef-id" type="hidden" />
+        <div class="grid-2">
+          <label class="field">
+            <span>Título *</span>
+            <input id="ef-title" type="text" placeholder="Ex: GitHub, Gmail, Banco..." required />
+          </label>
+          <label class="field">
+            <span>Categoria</span>
+            <select id="ef-category">
+              <option value="Login">Login</option>
+              <option value="Email">Email</option>
+              <option value="Card">Card</option>
+              <option value="API Key">API Key</option>
+              <option value="Note">Note</option>
+              <option value="Other">Other</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>E-mail</span>
+            <input id="ef-email" type="email" placeholder="seu@email.com" />
+          </label>
+          <label class="field">
+            <span>Usuário</span>
+            <input id="ef-username" type="text" placeholder="username" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Senha</span>
+          <div class="input-group">
+            <input id="ef-password" type="password" placeholder="Digite ou gere uma senha forte" />
+            <button type="button" class="btn-icon toggle-pw" data-target="ef-password">👁</button>
+            <button id="btn-ef-gen" type="button" class="btn-ghost btn-sm">🎲 Gerar</button>
+          </div>
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>URL / Site</span>
+            <input id="ef-url" type="url" placeholder="https://..." />
+          </label>
+          <label class="field">
+            <span>Tags (separadas por vírgula)</span>
+            <input id="ef-tags" type="text" placeholder="trabalho, dev, banco" />
+          </label>
+        </div>
+        <label class="field">
+          <span>2FA TOTP (Segredo Base32 ou URI otpauth://)</span>
+          <input id="ef-totp" type="text" placeholder="Opcional: JBSWY3DPEHPK3PXP ou otpauth://totp/..." />
+        </label>
+        <label class="field">
+          <span>Notas</span>
+          <textarea id="ef-notes" rows="3" placeholder="Observações, perguntas de segurança, etc."></textarea>
+        </label>
+        <label class="check-row">
+          <input id="ef-favorite" type="checkbox" />
+          <span>Marcar como favorito ★</span>
+        </label>
+        <div id="ef-error" class="form-error hidden"></div>
+        <div class="modal-foot">
+          <button class="btn-ghost modal-close" data-close="modal-entry" type="button">Cancelar</button>
+          <button type="submit" class="btn-primary">Salvar Credencial</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== MODAL: PASSWORD GENERATOR ========== -->
+  <div id="modal-gen" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>🎲 Gerador de Senhas</h3>
+        <button class="btn-icon modal-close" data-close="modal-gen" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="gen-preview">
+          <code id="gen-output" class="selectable"></code>
+          <button id="btn-gen-copy" class="btn-primary btn-sm" type="button">Copiar</button>
+        </div>
+        <div id="gen-strength" class="gen-strength muted"></div>
+        <label class="field">
+          <span>Comprimento: <b id="gen-len-val" class="num">20</b></span>
+          <input id="gen-len" type="range" min="8" max="64" value="20" />
+        </label>
+        <div class="gen-checks">
+          <label class="check-row"><input id="gen-upper" type="checkbox" checked /> Maiúsculas (A-Z)</label>
+          <label class="check-row"><input id="gen-lower" type="checkbox" checked /> Minúsculas (a-z)</label>
+          <label class="check-row"><input id="gen-digits" type="checkbox" checked /> Números (0-9)</label>
+          <label class="check-row"><input id="gen-symbols" type="checkbox" checked /> Símbolos (!@#$...)</label>
+          <label class="check-row"><input id="gen-ambig" type="checkbox" /> Excluir ambíguos (I, l, 1, O, 0)</label>
+        </div>
+        <div class="modal-foot">
+          <button id="btn-gen-regen" class="btn-ghost" type="button">🔄 Gerar Outra</button>
+          <button class="btn-primary modal-close" data-close="modal-gen" type="button">Fechar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== MODAL: VAULT 2FA ========== -->
+  <div id="modal-2fa" class="modal-backdrop hidden">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>🛡️ Autenticação de Dois Fatores</h3>
+        <button class="btn-icon modal-close" data-close="modal-2fa" type="button">✕</button>
+      </div>
+      <div id="twofa-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ========== TOAST ========== -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

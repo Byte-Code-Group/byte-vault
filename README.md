@@ -1,6 +1,6 @@
 # 🔐 Byte Vault
 
-**Byte Vault** is a fast, offline-first password manager and 2FA authenticator written in Rust, featuring a native **Desktop GUI** (`eframe`/`egui`), an interactive **Terminal UI (TUI)**, and a scriptable **CLI**.
+**Byte Vault** is a fast, offline-first password manager and 2FA authenticator written in Rust, featuring a native **Desktop App** (**Tauri v2**), an interactive **Terminal UI (TUI)**, and a scriptable **CLI**.
 
 Built with modern, audited cryptographic primitives (**Argon2id**, **XChaCha20-Poly1305**, **BLAKE3**, **HKDF-SHA256**, and **RFC 6238 TOTP**).
 
@@ -24,11 +24,17 @@ Built with modern, audited cryptographic primitives (**Argon2id**, **XChaCha20-P
 
 ## 🚀 Installation
 
-### From Source (Rust 1.75+)
+### Desktop App (Tauri v2)
 
 ```bash
 git clone https://github.com/Byte-Code-Group/byte-vault.git
-cd byte-vault
+cd byte-vault/src-tauri
+cargo tauri build
+```
+
+### CLI / TUI Only
+
+```bash
 cargo install --path .
 ```
 
@@ -36,13 +42,9 @@ cargo install --path .
 
 ## 🖥️ Usage
 
-### Desktop GUI (Default)
+### Desktop App (Default)
 
-Simply run `byte-vault` (or `byte-vault gui`) to open the native Desktop window:
-
-```bash
-byte-vault
-```
+Launch **Byte Vault** directly from your system application menu, or run the built desktop binary.
 
 ### Interactive TUI (Terminal Mode)
 
