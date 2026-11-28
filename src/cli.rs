@@ -14,7 +14,9 @@ use crate::password_gen::{
     PasswordOptions,
 };
 use crate::totp::{generate_totp_secret, render_qr_ascii, TotpConfig};
-use crate::vault::{default_vault_path, write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings};
+use crate::vault::{
+    default_vault_path, write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings,
+};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -251,7 +253,14 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
             show_password,
             copy,
             totp,
-        } => cmd_get(&vault_path, keyfile_path.as_deref(), &query, show_password, copy, totp),
+        } => cmd_get(
+            &vault_path,
+            keyfile_path.as_deref(),
+            &query,
+            show_password,
+            copy,
+            totp,
+        ),
         Commands::List {
             search,
             category,
@@ -297,9 +306,7 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
             }
             Ok(())
         }
-        Commands::TwoFa { action } => {
-            cmd_twofa(&vault_path, keyfile_path.as_deref(), action)
-        }
+        Commands::TwoFa { action } => cmd_twofa(&vault_path, keyfile_path.as_deref(), action),
         Commands::Passwd {
             new_keyfile,
             remove_keyfile,
@@ -309,9 +316,7 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
             new_keyfile.as_deref(),
             remove_keyfile,
         ),
-        Commands::Export { output } => {
-            cmd_export(&vault_path, keyfile_path.as_deref(), &output)
-        }
+        Commands::Export { output } => cmd_export(&vault_path, keyfile_path.as_deref(), &output),
     }
 }
 
@@ -540,11 +545,7 @@ fn cmd_list(
     println!("{}", "-".repeat(72));
     for e in entries {
         let fav = if e.favorite { "★" } else { " " };
-        let account = e
-            .email
-            .as_deref()
-            .or(e.username.as_deref())
-            .unwrap_or("-");
+        let account = e.email.as_deref().or(e.username.as_deref()).unwrap_or("-");
         let has_2fa = if e.totp.is_some() { "Yes" } else { "-" };
         println!(
             "{:<2} {:<24} {:<10} {:<26} {:<5}",
@@ -801,7 +802,10 @@ fn cmd_export(
     let session = unlock_cli(vault_path, keyfile_path)?;
     let json = Zeroizing::new(serde_json::to_vec_pretty(&session.data)?);
     write_secure_file(output, &json)?;
-    println!("Exported decrypted vault to {} (chmod 0600).", output.display());
+    println!(
+        "Exported decrypted vault to {} (chmod 0600).",
+        output.display()
+    );
     Ok(())
 }
 

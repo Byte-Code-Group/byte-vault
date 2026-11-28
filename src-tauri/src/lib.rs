@@ -217,7 +217,11 @@ fn create_vault(
         return Err("A senha mestra não pode estar vazia.".into());
     }
     let path = state.vault_path.lock().unwrap().clone();
-    let kf_bytes = match keyfile_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let kf_bytes = match keyfile_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(kp) => {
             let p = PathBuf::from(kp);
             if p.exists() {
@@ -310,8 +314,16 @@ fn save_entry(state: State<AppState>, input: SaveEntryInput) -> Result<EntryDto,
     if input.title.trim().is_empty() {
         return Err("O título é obrigatório.".into());
     }
-    let category: Category = input.category.parse().map_err(|e: VaultError| e.to_string())?;
-    let totp = match input.totp.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let category: Category = input
+        .category
+        .parse()
+        .map_err(|e: VaultError| e.to_string())?;
+    let totp = match input
+        .totp
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => Some(TotpConfig::parse(raw).map_err(|e| e.to_string())?),
         None => None,
     };
@@ -361,12 +373,7 @@ fn save_entry(state: State<AppState>, input: SaveEntryInput) -> Result<EntryDto,
     };
 
     sess.save().map_err(|e| e.to_string())?;
-    let entry = sess
-        .data
-        .entries
-        .iter()
-        .find(|e| e.id == saved_id)
-        .unwrap();
+    let entry = sess.data.entries.iter().find(|e| e.id == saved_id).unwrap();
     Ok(entry_to_dto(entry))
 }
 
@@ -466,7 +473,9 @@ fn confirm_enable_2fa(state: State<AppState>, code: String) -> Result<Vec<String
         .ok_or_else(|| "Nenhuma configuração 2FA pendente.".to_string())?;
 
     if !cfg.verify_code(&code, 1).map_err(|e| e.to_string())? {
-        return Err("Código inválido. Verifique o horário do dispositivo e tente novamente.".into());
+        return Err(
+            "Código inválido. Verifique o horário do dispositivo e tente novamente.".into(),
+        );
     }
 
     let recovery_codes = generate_recovery_codes(8);
@@ -497,6 +506,40 @@ fn disable_2fa(state: State<AppState>) -> Result<(), String> {
         .ok_or_else(|| "Cofre bloqueado.".to_string())?;
     sess.data.vault_2fa = None;
     sess.save().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_entry_totp_qr(state: State<AppState>, id: String) -> Result<TwoFaSetupDto, String> {
+    let uuid = Uuid::parse_str(&id).map_err(|e| e.to_string())?;
+    let sess_guard = state.session.lock().unwrap();
+    let sess = sess_guard
+        .as_ref()
+        .ok_or_else(|| "Cofre bloqueado.".to_string())?;
+    let entry = sess
+        .data
+        .entries
+        .iter()
+        .find(|e| e.id == uuid)
+        .ok_or_else(|| "Entrada não encontrada.".to_string())?;
+    let totp = entry
+        .totp
+        .as_ref()
+        .ok_or_else(|| "Esta credencial não possui segredo 2FA.".to_string())?;
+
+    let uri = totp.to_otpauth_uri(&entry.title);
+    let code = QrCode::new(uri.as_bytes()).map_err(|e| e.to_string())?;
+    let qr_svg = code
+        .render::<svg::Color>()
+        .min_dimensions(180, 180)
+        .dark_color(svg::Color("#0a0e16"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+
+    Ok(TwoFaSetupDto {
+        secret: totp.secret.clone(),
+        uri,
+        qr_svg,
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -532,6 +575,7 @@ pub fn run() {
             begin_enable_2fa,
             confirm_enable_2fa,
             disable_2fa,
+            get_entry_totp_qr,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Byte Vault");

@@ -27,9 +27,7 @@ use crate::password_gen::{
     PasswordOptions,
 };
 use crate::totp::{generate_totp_secret, TotpConfig};
-use crate::vault::{
-    write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings,
-};
+use crate::vault::{write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings};
 
 const AUTO_LOCK_SECS: u64 = 300; // 5 minutes
 
@@ -367,10 +365,8 @@ fn handle_key(
                         });
                     }
                     Err(VaultError::TotpRequired) => {
-                        let pw = std::mem::replace(
-                            &mut state.password,
-                            Zeroizing::new(String::new()),
-                        );
+                        let pw =
+                            std::mem::replace(&mut state.password, Zeroizing::new(String::new()));
                         *screen = Screen::Unlock2fa(Unlock2faState {
                             password: pw,
                             keyfile_bytes: kf_bytes,
@@ -638,9 +634,8 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                         if let Some(ref totp) = entry.totp {
                             match totp.current_code() {
                                 Ok((code, rem)) => match copy_with_auto_clear(&code, 20) {
-                                    Ok(()) => dash.set_status(format!(
-                                        "✓ TOTP {code} copied ({rem}s left)"
-                                    )),
+                                    Ok(()) => dash
+                                        .set_status(format!("✓ TOTP {code} copied ({rem}s left)")),
                                     Err(e) => dash.set_status(format!("Clipboard error: {e}")),
                                 },
                                 Err(e) => dash.set_status(format!("TOTP error: {e}")),
@@ -1011,7 +1006,11 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
         list_state.select(Some(dash.selected_idx.min(items.len() - 1)));
     }
     let list = List::new(items)
-        .block(Block::default().title(" Credentials ").borders(Borders::ALL))
+        .block(
+            Block::default()
+                .title(" Credentials ")
+                .borders(Borders::ALL),
+        )
         .highlight_style(
             Style::default()
                 .bg(Color::DarkGray)
@@ -1334,7 +1333,10 @@ fn field_line<'a>(label: &'a str, value: &'a str, active: bool) -> Line<'a> {
 
 fn detail_line<'a>(label: &'a str, value: &'a str) -> Line<'a> {
     Line::from(vec![
-        Span::styled(format!("{label:<10}: "), Style::default().fg(Color::DarkGray)),
+        Span::styled(
+            format!("{label:<10}: "),
+            Style::default().fg(Color::DarkGray),
+        ),
         Span::raw(value),
     ])
 }

@@ -110,6 +110,17 @@ fn totp_otpauth_uri_parsing() {
 }
 
 #[test]
+fn totp_otpauth_uri_roundtrip_encodes_label() {
+    let mut cfg = TotpConfig::from_secret("JBSWY3DPEHPK3PXP").unwrap();
+    cfg.issuer = Some("My Bank: PJ".into());
+    let uri = cfg.to_otpauth_uri("Conta Corrente & Poupança");
+    assert!(!uri.contains(' '));
+    let back = TotpConfig::parse(&uri).unwrap();
+    assert_eq!(back.issuer.as_deref(), Some("My Bank: PJ"));
+    assert_eq!(back.account.as_deref(), Some("Conta Corrente & Poupança"));
+}
+
+#[test]
 fn vault_session_crud_2fa_and_recovery_code() {
     let dir = tempdir().unwrap();
     let vault_path = dir.path().join("test.bvlt");
@@ -151,7 +162,16 @@ fn vault_session_crud_2fa_and_recovery_code() {
         VaultSession::open_with_2fa(vault_path.clone(), b"my-master-pw", None, || Ok(rc.clone()))
             .unwrap();
     assert_eq!(reopened.data.entries.len(), 1);
-    assert_eq!(reopened.data.vault_2fa.as_ref().unwrap().recovery_hashes.len(), 3);
+    assert_eq!(
+        reopened
+            .data
+            .vault_2fa
+            .as_ref()
+            .unwrap()
+            .recovery_hashes
+            .len(),
+        3
+    );
 
     // Reusing the same recovery code fails
     assert!(matches!(

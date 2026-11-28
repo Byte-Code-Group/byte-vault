@@ -88,8 +88,11 @@ impl TotpConfig {
             .split_once('?')
             .ok_or_else(|| VaultError::InvalidTotpUri("missing query parameters".into()))?;
 
+        // Split on the literal ':' before decoding so an encoded %3A inside the issuer survives.
         let label = percent_decode(label_part);
-        let (mut issuer, account) = if let Some((iss, acc)) = label.split_once(':') {
+        let (mut issuer, account) = if let Some((iss, acc)) = label_part.split_once(':') {
+            (Some(percent_decode(iss)), Some(percent_decode(acc)))
+        } else if let Some((iss, acc)) = label.split_once(':') {
             (Some(iss.to_string()), Some(acc.to_string()))
         } else if !label.is_empty() {
             (None, Some(label))
@@ -125,9 +128,7 @@ impl TotpConfig {
                             VaultError::InvalidTotpUri("invalid digits parameter".into())
                         })?;
                         if digits != 6 && digits != 8 {
-                            return Err(VaultError::InvalidTotpUri(
-                                "digits must be 6 or 8".into(),
-                            ));
+                            return Err(VaultError::InvalidTotpUri("digits must be 6 or 8".into()));
                         }
                     }
                     "period" => {
@@ -161,8 +162,8 @@ impl TotpConfig {
 
     /// Generates an `otpauth://totp/...` URI suitable for QR code scanning.
     pub fn to_otpauth_uri(&self, default_label: &str) -> String {
-        let issuer = self.issuer.as_deref().unwrap_or("ByteVault");
-        let account = self.account.as_deref().unwrap_or(default_label);
+        let issuer = percent_encode(self.issuer.as_deref().unwrap_or("ByteVault"));
+        let account = percent_encode(self.account.as_deref().unwrap_or(default_label));
         format!(
             "otpauth://totp/{issuer}:{account}?secret={}&issuer={issuer}&algorithm={}&digits={}&period={}",
             self.secret, self.algorithm, self.digits, self.period
@@ -300,6 +301,18 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'@') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 fn hex_val(b: u8) -> Option<u8> {

@@ -1,108 +1,157 @@
-# 🔐 Byte Vault
+<div align="center">
 
-**Byte Vault** is a fast, offline-first password manager and 2FA authenticator written in Rust, featuring a native **Desktop App** (**Tauri v2**), an interactive **Terminal UI (TUI)**, and a scriptable **CLI**.
+<img src="ui/img/logo.png" alt="Byte Vault" width="96" />
 
-Built with modern, audited cryptographic primitives (**Argon2id**, **XChaCha20-Poly1305**, **BLAKE3**, **HKDF-SHA256**, and **RFC 6238 TOTP**).
+# Byte Vault
 
----
+**Gerenciador de senhas 100% offline e autenticador 2FA, escrito em Rust.**
 
-## ✨ Features
+App desktop nativo (Tauri v2) · Interface de terminal (TUI) · CLI scriptável
 
-- **100% Offline & Local-First**: Zero cloud dependencies, zero telemetry. Your encrypted `.bvlt` vault lives on your machine with `0600` file permissions.
-- **Military-Grade Encryption**:
-  - **Argon2id** (`64 MiB`, `3` iterations, `4` lanes) for memory-hard master password derivation.
-  - **XChaCha20-Poly1305** AEAD with a fresh random 192-bit nonce on every save and full header AAD authentication.
-  - **Automatic Memory Zeroization** (`zeroize`) for master keys, passwords, and decrypted buffers.
-- **Dual Two-Factor Authentication (2FA)**:
-  1. **Vault Unlock 2FA**: Protect your vault with a **256-bit cryptographic Keyfile** (mixed via BLAKE3 + HKDF-SHA256) and/or **Vault TOTP** with one-time recovery codes and terminal QR code setup.
-  2. **Built-in TOTP Authenticator**: Store `otpauth://` URIs or Base32 secrets per login and view live 6/8-digit codes with a real-time countdown bar.
-- **Rich Credential Storage**: Title, Category (`Login`, `Email`, `Card`, `API Key`, `Note`, `Other`), Email, Username, Password, URL, TOTP, Tags, Notes, Favorites, and automatic **Password History** (last 10 passwords).
-- **Secure Clipboard & Auto-Lock**: Copies secrets with automatic clipboard clearing after 20 seconds, and auto-locks the TUI after 5 minutes of inactivity.
-- **CSPRNG Password Generator**: Configurable length, character classes, ambiguous character exclusion, and Shannon/pool entropy estimation.
+[![Release](https://img.shields.io/github/v/release/Byte-Code-Group/byte-vault?color=8b5cf6)](https://github.com/Byte-Code-Group/byte-vault/releases/latest)
+[![CI](https://github.com/Byte-Code-Group/byte-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/Byte-Code-Group/byte-vault/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+
+[**Baixar**](https://github.com/Byte-Code-Group/byte-vault/releases/latest) · [Segurança](SECURITY.md)
+
+</div>
 
 ---
 
-## 🚀 Installation
+## Por que o Byte Vault
 
-### Desktop App (Tauri v2)
+- **Sem nuvem, sem telemetria.** Seu cofre é um único arquivo `.bvlt` criptografado na sua máquina.
+- **Criptografia moderna.** Argon2id para a senha mestra, XChaCha20-Poly1305 para os dados e limpeza de memória (`zeroize`) para chaves e senhas.
+- **2FA em duas camadas.** Proteja o *cofre* com Keyfile e/ou TOTP (com códigos de recuperação), e use o próprio app como *autenticador* das suas contas.
+- **Pronto para o dia a dia.** Gerador de senhas, área de transferência que se limpa sozinha e bloqueio automático por inatividade.
+
+## Download
+
+Baixe o instalador da [última versão](https://github.com/Byte-Code-Group/byte-vault/releases/latest):
+
+| Sistema | Arquivo | Como instalar |
+| --- | --- | --- |
+| **Windows 10/11** | `Byte.Vault_x.y.z_x64-setup.exe` | Execute o instalador. Também há `.msi`. |
+| **Ubuntu / Debian** | `byte-vault_x.y.z_amd64.deb` | `sudo apt install ./byte-vault_*.deb` |
+| **Fedora / RHEL** | `byte-vault-x.y.z-1.x86_64.rpm` | `sudo dnf install ./byte-vault-*.rpm` |
+| **Qualquer Linux** | `byte-vault_x.y.z_amd64.AppImage` | `chmod +x byte-vault_*.AppImage && ./byte-vault_*.AppImage` |
+
+> **Windows:** os instaladores ainda não são assinados digitalmente, então o SmartScreen pode exibir um aviso. Clique em **Mais informações → Executar assim mesmo**.
+
+## Recursos
+
+### Cofre
+- Credenciais com título, categoria (Login, E-mail, Cartão, Chave API, Nota, Outro), e-mail, usuário, senha, URL, tags, notas e favoritos.
+- Histórico automático das últimas 10 senhas de cada credencial.
+- Busca instantânea e filtros por categoria.
+
+### Autenticação de dois fatores
+- **Desbloqueio do cofre:** Keyfile criptográfico de 256 bits (misturado via BLAKE3 + HKDF-SHA256) e/ou TOTP com QR Code e códigos de recuperação de uso único.
+- **Autenticador integrado:** salve segredos Base32 ou URIs `otpauth://` e veja os códigos de 6/8 dígitos ao vivo, com contagem regressiva.
+- **Exportar para o celular:** gere o QR Code de qualquer credencial para escanear no Google Authenticator, Aegis, Ente Auth etc.
+
+### Segurança operacional
+- Senhas copiadas são apagadas da área de transferência depois de 20 segundos.
+- Bloqueio automático após 5 minutos sem uso.
+- Arquivos do cofre com permissão `0600` e gravação atômica (arquivo temporário + `fsync` + rename).
+
+### Gerador de senhas
+- Usa um gerador aleatório criptograficamente seguro (CSPRNG), com comprimento de 8 a 64 caracteres e escolha dos tipos de caractere.
+- Opção para excluir caracteres ambíguos e estimativa de entropia.
+
+## Onde fica o cofre
+
+| Sistema | Caminho padrão |
+| --- | --- |
+| Linux | `~/.local/share/byte-vault/vault.bvlt` |
+| Windows | `%LOCALAPPDATA%\byte-vault\vault.bvlt` |
+
+Você pode abrir outro arquivo pelo botão **Trocar cofre** na tela inicial. **Faça backup do arquivo `.bvlt` (e do Keyfile, se usar).** Sem a senha mestra não existe forma de recuperar os dados.
+
+## Terminal (TUI e CLI)
+
+Para quem prefere o terminal, o mesmo cofre funciona via TUI e CLI:
+
+```bash
+cargo install --git https://github.com/Byte-Code-Group/byte-vault byte-vault
+byte-vault tui
+```
+
+<details>
+<summary><b>Atalhos da TUI</b></summary>
+
+| Tecla | Ação |
+| --- | --- |
+| `a` | Nova credencial (`Ctrl+G` no formulário gera uma senha) |
+| `e` | Editar credencial |
+| `d` | Excluir credencial |
+| `c` | Copiar senha (limpa em 20s) |
+| `t` | Copiar código 2FA |
+| `s` | Mostrar / ocultar senha |
+| `f` | Favoritar |
+| `g` | Gerador de senhas |
+| `2` | 2FA do cofre |
+| `/` | Buscar |
+| `q` | Sair |
+
+</details>
+
+<details>
+<summary><b>Comandos da CLI</b></summary>
+
+```bash
+# Criar cofre (opcionalmente com Keyfile e TOTP)
+byte-vault init --with-keyfile ~/.local/share/byte-vault/vault.key --with-2fa
+
+# Adicionar login com senha gerada
+byte-vault add --title "GitHub" --email "dev@example.com" --username "myuser" --generate --url "https://github.com"
+
+# Listar e buscar
+byte-vault list --search github
+
+# Copiar senha ou código 2FA
+byte-vault get GitHub --copy
+byte-vault totp GitHub --copy
+
+# Gerar senha de 24 caracteres sem ambíguos
+byte-vault gen --length 24 --exclude-ambiguous --copy
+
+# 2FA do cofre
+byte-vault 2fa status
+byte-vault 2fa enable
+
+# Trocar senha mestra
+byte-vault passwd
+```
+
+</details>
+
+## Compilar a partir do código
+
+Requisitos: [Rust](https://rustup.rs) estável e [Tauri CLI v2](https://v2.tauri.app/start/prerequisites/) (no Linux também `webkit2gtk-4.1` e `gtk3`).
 
 ```bash
 git clone https://github.com/Byte-Code-Group/byte-vault.git
 cd byte-vault/src-tauri
-cargo tauri build
+cargo tauri build          # instaladores em src-tauri/target/release/bundle/
 ```
 
-### CLI / TUI Only
+Testes do núcleo:
 
 ```bash
-cargo install --path .
+cargo test
 ```
 
----
+### Publicar uma versão
 
-## 🖥️ Usage
+1. Atualize `version` em `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` e `Cargo.toml`.
+2. Crie e envie a tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. O workflow [Release](.github/workflows/release.yml) gera os instaladores de Linux e Windows e publica a release.
 
-### Desktop App (Default)
+## Segurança
 
-Launch **Byte Vault** directly from your system application menu, or run the built desktop binary.
+Veja [SECURITY.md](SECURITY.md) para o desenho criptográfico, o formato do arquivo e o modelo de ameaças.
 
-### Interactive TUI (Terminal Mode)
+## Licença
 
-```bash
-byte-vault tui
-```
-
-#### TUI Keybindings
-
-| Key | Action |
-| --- | --- |
-| `a` | Add new credential (`Ctrl+G` inside form generates a password) |
-| `e` | Edit selected credential |
-| `d` | Delete selected credential |
-| `c` | Copy password to clipboard (auto-clears in 20s) |
-| `t` | Copy live 2FA TOTP code to clipboard |
-| `s` | Show / hide password |
-| `f` | Toggle favorite (`★`) |
-| `g` | Open password generator |
-| `2` | Manage Vault-level 2FA |
-| `/` | Focus search bar |
-| `q` | Quit |
-
-### CLI Commands
-
-```bash
-# Initialize a new vault (optionally with a cryptographic keyfile and TOTP 2FA)
-byte-vault init --with-keyfile ~/.local/share/byte-vault/vault.key --with-2fa
-
-# Add a login with auto-generated password
-byte-vault add --title "GitHub" --email "dev@example.com" --username "myuser" --generate --url "https://github.com"
-
-# List and search entries
-byte-vault list --search github
-
-# Get an entry and copy password or TOTP code
-byte-vault get GitHub --copy
-byte-vault totp GitHub --copy
-
-# Generate a 24-character password without ambiguous characters
-byte-vault gen --length 24 --exclude-ambiguous --copy
-
-# Check or manage Vault 2FA
-byte-vault 2fa status
-byte-vault 2fa enable
-
-# Change master password
-byte-vault passwd
-```
-
----
-
-## 🛡️ Security
-
-See [SECURITY.md](SECURITY.md) for full details on the cryptographic design, file format, and threat model.
-
----
-
-## 📄 License
-
-MIT License — [Byte Code Group](https://github.com/Byte-Code-Group)
+MIT © [Byte Code Group](https://github.com/Byte-Code-Group)
