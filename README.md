@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Byte-Code-Group/byte-vault/releases/latest"><b>⬇️ Baixar</b></a> ·
+  <a href="https://byte-code-hub.bytecodegroup.com.br/produtos/byte-vault"><b>⬇️ Baixar</b></a> ·
   <a href="#-recursos">Recursos</a> ·
   <a href="#%EF%B8%8F-terminal-tui-e-cli">Terminal</a> ·
   <a href="#-compilar-a-partir-do-c%C3%B3digo">Compilar</a> ·
@@ -72,7 +72,7 @@ flowchart LR
 
 ## ⬇️ Download
 
-Baixe o instalador da [última versão](https://github.com/Byte-Code-Group/byte-vault/releases/latest):
+Baixe o instalador grátis no [Byte Code Hub](https://byte-code-hub.bytecodegroup.com.br/produtos/byte-vault) (só precisa de uma conta):
 
 | Sistema | Arquivo | Como instalar |
 | --- | --- | --- |
@@ -235,7 +235,7 @@ byte-vault/
 
 1. Atualize `version` em `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` e `Cargo.toml`.
 2. Crie e envie a tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. O workflow [Release](.github/workflows/release.yml) gera os instaladores de Linux e Windows e publica a release.
+3. O workflow [Release](.github/workflows/release.yml) gera os instaladores de Linux e Windows como artefatos (3 dias). Publique no Byte Code Hub.
 
 ## 🔒 Segurança
 
