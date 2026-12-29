@@ -1,6 +1,6 @@
 [package]
 name = "byte-vault"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Byte Code Group"]
 description = "Secure offline-first password manager and 2FA authenticator"
