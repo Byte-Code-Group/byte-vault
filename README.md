@@ -1,20 +1,25 @@
 <p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0a0f0c,50:141a17,100:3fd68c&height=200&section=header&text=Byte%20Vault&fontSize=60&fontColor=e6efe9&fontAlignY=36&desc=Senhas%20e%202FA%20100%25%20offline%2C%20em%20Rust&descSize=18&descAlignY=56&descColor=3fd68c&animation=fadeIn" width="100%" alt="Byte Vault" />
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f0b1e,50:5b30d9,100:8b5cf6&height=120&section=header" width="100%" alt="" />
 </p>
 
 <p align="center">
-  <img src="ui/img/logo.png" alt="Logo do Byte Vault" width="96" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="ui/img/horizontal-fundo-escuro.svg" />
+    <img src="ui/img/horizontal-fundo-claro.svg" alt="Byte Vault" width="360" />
+  </picture>
+</p>
+
+<p align="center">Senhas e 2FA. Seu cofre nunca sai do computador.</p>
+
+<p align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=2600&pause=900&color=8B5CF6&center=true&vCenter=true&width=620&lines=Argon2id+%2B+XChaCha20-Poly1305;Sem+nuvem.+Sem+telemetria.;App+desktop+%C2%B7+TUI+%C2%B7+CLI;Seu+cofre+%C3%A9+um+arquivo+.bvlt" alt="Argon2id + XChaCha20-Poly1305 · Sem nuvem · App desktop, TUI e CLI" />
 </p>
 
 <p align="center">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=2600&pause=900&color=3FD68C&center=true&vCenter=true&width=620&lines=Argon2id+%2B+XChaCha20-Poly1305;Sem+nuvem.+Sem+telemetria.;App+desktop+%C2%B7+TUI+%C2%B7+CLI;Seu+cofre+%C3%A9+um+arquivo+.bvlt" alt="Argon2id + XChaCha20-Poly1305 · Sem nuvem · App desktop, TUI e CLI" />
-</p>
-
-<p align="center">
-  <a href="https://github.com/Byte-Code-Group/byte-vault/releases/latest"><img src="https://img.shields.io/github/v/release/Byte-Code-Group/byte-vault?style=for-the-badge&color=3fd68c&labelColor=0a0f0c&label=release" alt="Release" /></a>
-  <a href="https://github.com/Byte-Code-Group/byte-vault/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Byte-Code-Group/byte-vault/ci.yml?style=for-the-badge&labelColor=0a0f0c&label=CI" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-3fd68c?style=for-the-badge&labelColor=0a0f0c" alt="Licença MIT" /></a>
-  <img src="https://img.shields.io/badge/Rust-Tauri%20v2-3fd68c?style=for-the-badge&logo=rust&logoColor=e6efe9&labelColor=0a0f0c" alt="Rust + Tauri v2" />
+  <a href="https://github.com/Byte-Code-Group/byte-vault/releases/latest"><img src="https://img.shields.io/github/v/release/Byte-Code-Group/byte-vault?style=for-the-badge&color=8b5cf6&labelColor=0f0b1e&label=release" alt="Release" /></a>
+  <a href="https://github.com/Byte-Code-Group/byte-vault/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Byte-Code-Group/byte-vault/ci.yml?style=for-the-badge&labelColor=0f0b1e&label=CI" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-8b5cf6?style=for-the-badge&labelColor=0f0b1e" alt="Licença MIT" /></a>
+  <img src="https://img.shields.io/badge/Rust-Tauri%20v2-8b5cf6?style=for-the-badge&logo=rust&logoColor=e7ecf6&labelColor=0f0b1e" alt="Rust + Tauri v2" />
 </p>
 
 <p align="center">
@@ -33,7 +38,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>☁️ Sem nuvem, sem telemetria</h3>
-      Seu cofre é um único arquivo <code>.bvlt</code> criptografado, guardado na sua máquina.
+      Seu cofre é um único arquivo <code>.bvlt</code> criptografado, guardado na sua máquina. A única conexão do app é o aviso de versão nova: ele consulta só o número da versão no Byte Code Hub e dá para desligar.
     </td>
     <td width="50%" valign="top">
       <h3>🔐 Criptografia moderna</h3>
@@ -64,7 +69,7 @@ flowchart LR
     C --> X["XChaCha20-Poly1305"]
     X --> F[("vault.bvlt<br/>permissão 0600<br/>gravação atômica")]
 
-    classDef no fill:#141a17,stroke:#3fd68c,stroke-width:2px,color:#e6efe9;
+    classDef no fill:#121927,stroke:#8b5cf6,stroke-width:2px,color:#e7ecf6;
     class S,A,K,B,C,T,X,F no;
 ```
 
@@ -147,7 +152,7 @@ byte-vault tui
 
 | Tecla | Ação |
 | --- | --- |
-| `a` | Nova credencial (`Ctrl+G` no formulário gera uma senha) |
+| `a` | Nova credencial (no formulário, `Ctrl+G` gera uma senha e `Ctrl+P` mostra) |
 | `e` | Editar credencial |
 | `d` | Excluir credencial |
 | `c` | Copiar senha (limpa em 20s) |
@@ -155,7 +160,7 @@ byte-vault tui
 | `s` | Mostrar / ocultar senha |
 | `f` | Favoritar |
 | `g` | Gerador de senhas |
-| `2` | 2FA do cofre |
+| `2` | 2FA do cofre (para desligar, pede o código atual) |
 | `/` | Buscar |
 | `q` | Sair |
 

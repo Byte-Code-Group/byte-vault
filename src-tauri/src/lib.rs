@@ -1,3 +1,5 @@
+mod update;
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -262,10 +264,10 @@ fn unlock_vault(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Este cofre exige um arquivo Keyfile.".to_string())?;
-        Some(Zeroizing::new(
-            fs::read(kp).map_err(|e| format!("Erro ao ler keyfile: {e}"))?,
-        ))
+            .ok_or_else(|| "Este cofre também pede o arquivo-chave.".to_string())?;
+        Some(Zeroizing::new(fs::read(kp).map_err(|e| {
+            format!("Não foi possível ler o arquivo-chave: {e}")
+        })?))
     } else {
         None
     };
@@ -290,7 +292,7 @@ fn unlock_vault(
         Err(VaultError::TotpRequired) => Ok(UnlockResultDto {
             status: "needs_2fa".into(),
         }),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(e.unlock_message(header.requires_keyfile)),
     }
 }
 
@@ -344,7 +346,7 @@ fn save_entry(state: State<AppState>, input: SaveEntryInput) -> Result<EntryDto,
             .entries
             .iter_mut()
             .find(|e| e.id == uuid)
-            .ok_or_else(|| "Entrada não encontrada.".to_string())?;
+            .ok_or_else(|| "Credencial não encontrada.".to_string())?;
         entry.title = input.title.trim().to_string();
         entry.category = category;
         entry.email = non_empty(input.email);
@@ -400,7 +402,7 @@ fn toggle_favorite(state: State<AppState>, id: String) -> Result<bool, String> {
         .entries
         .iter_mut()
         .find(|e| e.id == uuid)
-        .ok_or_else(|| "Entrada não encontrada.".to_string())?;
+        .ok_or_else(|| "Credencial não encontrada.".to_string())?;
     entry.favorite = !entry.favorite;
     entry.updated_at = Utc::now();
     let new_val = entry.favorite;
@@ -437,6 +439,13 @@ fn generate_password_cmd(
         entropy_bits: bits,
         strength: strength_label(bits).to_string(),
     }
+}
+
+#[tauri::command]
+fn password_strength(password: String) -> String {
+    let password = Zeroizing::new(password);
+    let bits = estimate_entropy_bits(&password);
+    format!("{bits:.0} bits · {}", strength_label(bits))
 }
 
 #[tauri::command]
@@ -499,13 +508,12 @@ fn confirm_enable_2fa(state: State<AppState>, code: String) -> Result<Vec<String
 }
 
 #[tauri::command]
-fn disable_2fa(state: State<AppState>) -> Result<(), String> {
+fn disable_2fa(state: State<AppState>, code: String) -> Result<(), String> {
     let mut sess_guard = state.session.lock().unwrap();
     let sess = sess_guard
         .as_mut()
         .ok_or_else(|| "Cofre bloqueado.".to_string())?;
-    sess.data.vault_2fa = None;
-    sess.save().map_err(|e| e.to_string())
+    sess.disable_2fa(&code).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -520,7 +528,7 @@ fn get_entry_totp_qr(state: State<AppState>, id: String) -> Result<TwoFaSetupDto
         .entries
         .iter()
         .find(|e| e.id == uuid)
-        .ok_or_else(|| "Entrada não encontrada.".to_string())?;
+        .ok_or_else(|| "Credencial não encontrada.".to_string())?;
     let totp = entry
         .totp
         .as_ref()
@@ -572,10 +580,13 @@ pub fn run() {
             toggle_favorite,
             copy_secret,
             generate_password_cmd,
+            password_strength,
             begin_enable_2fa,
             confirm_enable_2fa,
             disable_2fa,
             get_entry_totp_qr,
+            update::check_update,
+            update::open_download_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Byte Vault");

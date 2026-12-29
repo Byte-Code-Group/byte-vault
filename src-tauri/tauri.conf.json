@@ -31,7 +31,7 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "Gerenciador de senhas offline e autenticador 2FA",
-    "longDescription": "Byte Vault é um cofre de senhas 100% offline com criptografia Argon2id + XChaCha20-Poly1305, autenticação de dois fatores (Keyfile + TOTP) e autenticador integrado.",
+    "longDescription": "Byte Vault é um cofre de senhas que guarda tudo no seu computador, com criptografia Argon2id + XChaCha20-Poly1305, autenticação de dois fatores (Keyfile + TOTP) e autenticador integrado.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

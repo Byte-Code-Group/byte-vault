@@ -26,10 +26,19 @@ use crate::password_gen::{
     estimate_entropy_bits, generate_password, generate_recovery_codes, strength_label,
     PasswordOptions,
 };
-use crate::totp::{generate_totp_secret, TotpConfig};
+use crate::totp::{format_code, generate_totp_secret, TotpConfig};
 use crate::vault::{write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings};
 
 const AUTO_LOCK_SECS: u64 = 300; // 5 minutes
+
+// Same palette as ui/css/app.css.
+const SURFACE: Color = Color::Rgb(0x17, 0x20, 0x34);
+const TEXT: Color = Color::Rgb(0xe7, 0xec, 0xf6);
+const MUTED: Color = Color::Rgb(0x8b, 0x97, 0xb1);
+const ACCENT: Color = Color::Rgb(0x8b, 0x5c, 0xf6);
+const OK: Color = Color::Rgb(0x34, 0xd3, 0x99);
+const WARN: Color = Color::Rgb(0xfb, 0xbf, 0x24);
+const DANGER: Color = Color::Rgb(0xf8, 0x71, 0x71);
 
 #[allow(clippy::large_enum_variant)] // single live instance; boxing buys nothing
 enum Screen {
@@ -52,6 +61,7 @@ struct UnlockState {
     keyfile_path: String,
     requires_keyfile: bool,
     active_field: usize, // 0=pw, 1=keyfile
+    auto_locked: bool,
     error: Option<String>,
 }
 
@@ -77,6 +87,7 @@ struct EntryFormState {
     email: String,
     username: String,
     password: String,
+    show_password: bool,
     url: String,
     totp: String,
     tags: String,
@@ -166,7 +177,8 @@ fn run_event_loop(
                     keyfile_path: kf_str,
                     requires_keyfile: req_kf,
                     active_field: 0,
-                    error: Some("Vault auto-locked due to inactivity.".into()),
+                    auto_locked: true,
+                    error: None,
                 });
             }
         }
@@ -214,6 +226,7 @@ fn initial_screen(vault_path: &Path, keyfile_path: Option<&PathBuf>) -> Screen {
             keyfile_path: kf_str,
             requires_keyfile,
             active_field: 0,
+            auto_locked: false,
             error: None,
         })
     }
@@ -252,11 +265,11 @@ fn handle_key(
             },
             KeyCode::Enter => {
                 if state.password.is_empty() {
-                    state.error = Some("Master password cannot be empty.".into());
+                    state.error = Some("A senha mestra não pode estar vazia.".into());
                     return LoopAction::Continue;
                 }
                 if *state.password != *state.confirm {
-                    state.error = Some("Passwords do not match.".into());
+                    state.error = Some("As senhas não conferem.".into());
                     return LoopAction::Continue;
                 }
                 let kf_bytes = if state.keyfile_path.trim().is_empty() {
@@ -267,14 +280,16 @@ fn handle_key(
                         match fs::read(&p) {
                             Ok(b) => Some(Zeroizing::new(b)),
                             Err(e) => {
-                                state.error = Some(format!("Keyfile error: {e}"));
+                                state.error =
+                                    Some(format!("Não foi possível ler o arquivo-chave: {e}"));
                                 return LoopAction::Continue;
                             }
                         }
                     } else {
                         let bytes = generate_keyfile_bytes();
                         if let Err(e) = write_secure_file(&p, bytes.as_ref()) {
-                            state.error = Some(format!("Cannot write keyfile: {e}"));
+                            state.error =
+                                Some(format!("Não foi possível gravar o arquivo-chave: {e}"));
                             return LoopAction::Continue;
                         }
                         Some(Zeroizing::new(bytes.to_vec()))
@@ -295,7 +310,8 @@ fn handle_key(
                             selected_idx: 0,
                             show_password: false,
                             status_msg: Some((
-                                "Vault created! Press 'a' to add your first login.".into(),
+                                "Cofre criado. Aperte 'a' para adicionar a primeira credencial."
+                                    .into(),
                                 Instant::now(),
                             )),
                             last_activity: Instant::now(),
@@ -332,13 +348,14 @@ fn handle_key(
                 let kf_bytes = if state.requires_keyfile {
                     let trimmed = state.keyfile_path.trim();
                     if trimmed.is_empty() {
-                        state.error = Some("Keyfile path is required.".into());
+                        state.error = Some("Informe o caminho do arquivo-chave.".into());
                         return LoopAction::Continue;
                     }
                     match fs::read(trimmed) {
                         Ok(b) => Some(Zeroizing::new(b)),
                         Err(e) => {
-                            state.error = Some(format!("Cannot read keyfile: {e}"));
+                            state.error =
+                                Some(format!("Não foi possível ler o arquivo-chave: {e}"));
                             return LoopAction::Continue;
                         }
                     }
@@ -377,7 +394,7 @@ fn handle_key(
                     }
                     Err(e) => {
                         state.password.clear();
-                        state.error = Some(e.to_string());
+                        state.error = Some(e.unlock_message(state.requires_keyfile));
                     }
                 }
             }
@@ -435,7 +452,7 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
     // Handle active modal first
     match &mut dash.modal {
         Modal::ConfirmDelete => match key.code {
-            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+            KeyCode::Char('s' | 'S' | 'y' | 'Y') => {
                 if let Some(entry) = dash.selected_entry().cloned() {
                     dash.session.data.entries.retain(|e| e.id != entry.id);
                     let _ = dash.session.save();
@@ -443,7 +460,7 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                     if dash.selected_idx >= len && len > 0 {
                         dash.selected_idx = len - 1;
                     }
-                    dash.set_status(format!("Deleted '{}'.", entry.title));
+                    dash.set_status(format!("Credencial \"{}\" excluída.", entry.title));
                 }
                 dash.modal = Modal::None;
             }
@@ -477,8 +494,8 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
             }
             KeyCode::Char('c') | KeyCode::Enter => {
                 let msg = match copy_with_auto_clear(&gen_state.password, 20) {
-                    Ok(()) => "✓ Generated password copied (auto-clears in 20s)".to_string(),
-                    Err(e) => format!("Clipboard error: {e}"),
+                    Ok(()) => "✓ Senha copiada. Limpa em 20 s.".to_string(),
+                    Err(e) => e.to_string(),
                 };
                 dash.modal = Modal::None;
                 dash.set_status(msg);
@@ -496,13 +513,19 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
             let is_enabled = dash.session.data.vault_2fa.is_some();
             match key.code {
                 KeyCode::Esc => dash.modal = Modal::None,
-                KeyCode::Char('d') if is_enabled => {
-                    dash.session.data.vault_2fa = None;
-                    let _ = dash.session.save();
-                    dash.modal = Modal::None;
-                    dash.set_status("Vault 2FA disabled.");
-                }
-                KeyCode::Backspace if !is_enabled => {
+                KeyCode::Enter if is_enabled => match dash.session.disable_2fa(&m.code_input) {
+                    Ok(()) => {
+                        dash.modal = Modal::None;
+                        dash.set_status("2FA do cofre desligado.");
+                    }
+                    Err(e) => {
+                        m.code_input.clear();
+                        m.error = Some(e.to_string());
+                    }
+                },
+                // Recovery codes have letters and dashes.
+                KeyCode::Char(c) if is_enabled => m.code_input.push(c),
+                KeyCode::Backspace => {
                     m.code_input.pop();
                 }
                 KeyCode::Char(c) if !is_enabled && c.is_ascii_digit() => {
@@ -530,7 +553,7 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                                 }
                                 _ => {
                                     m.code_input.clear();
-                                    m.error = Some("Invalid 6-digit code. Try again.".into());
+                                    m.error = Some("Código 2FA incorreto.".into());
                                 }
                             }
                         }
@@ -544,6 +567,11 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
             if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('g') {
                 let pw = generate_password(PasswordOptions::default());
                 form.password = (*pw).clone();
+                form.show_password = true;
+                return LoopAction::Continue;
+            }
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('p') {
+                form.show_password = !form.show_password;
                 return LoopAction::Continue;
             }
             if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
@@ -623,8 +651,8 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                     if let Some(entry) = dash.selected_entry() {
                         let pw = entry.password.clone();
                         match copy_with_auto_clear(&pw, 20) {
-                            Ok(()) => dash.set_status("✓ Password copied (auto-clears in 20s)"),
-                            Err(e) => dash.set_status(format!("Clipboard error: {e}")),
+                            Ok(()) => dash.set_status("✓ Senha copiada. Limpa em 20 s."),
+                            Err(e) => dash.set_status(e.to_string()),
                         }
                     }
                 }
@@ -632,15 +660,16 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                     if let Some(entry) = dash.selected_entry() {
                         if let Some(ref totp) = entry.totp {
                             match totp.current_code() {
-                                Ok((code, rem)) => match copy_with_auto_clear(&code, 20) {
-                                    Ok(()) => dash
-                                        .set_status(format!("✓ TOTP {code} copied ({rem}s left)")),
-                                    Err(e) => dash.set_status(format!("Clipboard error: {e}")),
+                                Ok((code, _)) => match copy_with_auto_clear(&code, 20) {
+                                    Ok(()) => {
+                                        dash.set_status("✓ Código 2FA copiado. Limpa em 20 s.")
+                                    }
+                                    Err(e) => dash.set_status(e.to_string()),
                                 },
-                                Err(e) => dash.set_status(format!("TOTP error: {e}")),
+                                Err(e) => dash.set_status(e.to_string()),
                             }
                         } else {
-                            dash.set_status("Selected entry has no TOTP configured.");
+                            dash.set_status("Esta credencial não tem código 2FA.");
                         }
                     }
                 }
@@ -652,6 +681,7 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                         email: String::new(),
                         username: String::new(),
                         password: String::new(),
+                        show_password: false,
                         url: String::new(),
                         totp: String::new(),
                         tags: String::new(),
@@ -669,6 +699,7 @@ fn handle_dashboard_key(key: KeyEvent, dash: &mut DashboardState) -> LoopAction 
                             email: entry.email.clone().unwrap_or_default(),
                             username: entry.username.clone().unwrap_or_default(),
                             password: entry.password.clone(),
+                            show_password: false,
                             url: entry.url.clone().unwrap_or_default(),
                             totp: entry.totp.clone().map(|t| t.secret).unwrap_or_default(),
                             tags: entry.tags.join(", "),
@@ -738,7 +769,7 @@ fn save_entry_form(dash: &mut DashboardState) {
         return;
     };
     if form.title.trim().is_empty() {
-        form.error = Some("Title is required.".into());
+        form.error = Some("O título é obrigatório.".into());
         return;
     }
     let totp = if form.totp.trim().is_empty() {
@@ -747,7 +778,7 @@ fn save_entry_form(dash: &mut DashboardState) {
         match TotpConfig::parse(&form.totp) {
             Ok(cfg) => Some(cfg),
             Err(e) => {
-                form.error = Some(format!("Invalid TOTP: {e}"));
+                form.error = Some(e.to_string());
                 return;
             }
         }
@@ -790,7 +821,7 @@ fn save_entry_form(dash: &mut DashboardState) {
         }
         let _ = dash.session.save();
         dash.modal = Modal::None;
-        dash.set_status("✓ Entry updated.");
+        dash.set_status("✓ Credencial atualizada.");
     } else {
         let mut entry = VaultEntry::new(form.title.trim().to_string(), form.password.clone());
         entry.category = form.category;
@@ -803,7 +834,7 @@ fn save_entry_form(dash: &mut DashboardState) {
         dash.session.data.entries.push(entry);
         let _ = dash.session.save();
         dash.modal = Modal::None;
-        dash.set_status("✓ Entry added.");
+        dash.set_status("✓ Credencial adicionada.");
     }
 }
 
@@ -817,11 +848,11 @@ fn draw_screen(f: &mut Frame, screen: &Screen, vault_path: &Path) {
 }
 
 fn draw_create_vault(f: &mut Frame, state: &CreateVaultState, vault_path: &Path) {
-    let area = centered_rect(64, 55, f.area());
+    let area = centered_rect(80, 90, f.area());
     let block = Block::default()
-        .title(" 🔐 Byte Vault — Initialize New Vault ")
+        .title(" Byte Vault · criar cofre ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(ACCENT));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
@@ -830,68 +861,88 @@ fn draw_create_vault(f: &mut Frame, state: &CreateVaultState, vault_path: &Path)
     let confirm_masked = mask(&state.confirm);
     let mut lines = vec![
         Line::from(Span::styled(
-            format!("Vault path: {}", vault_path.display()),
-            Style::default().fg(Color::DarkGray),
+            vault_path.display().to_string(),
+            Style::default().fg(MUTED),
         )),
         Line::from(""),
-        field_line("Master Password", &pw_masked, state.active_field == 0),
-        field_line("Confirm Password", &confirm_masked, state.active_field == 1),
+        field_line("Senha mestra", &pw_masked, state.active_field == 0),
+        field_line("Confirmar senha", &confirm_masked, state.active_field == 1),
         field_line(
-            "Keyfile (optional path)",
+            "Arquivo-chave (opcional)",
             &state.keyfile_path,
             state.active_field == 2,
         ),
         Line::from(""),
+        Line::from(format!(
+            "Força da senha: {}",
+            if state.password.is_empty() {
+                "-"
+            } else {
+                strength_label(estimate_entropy_bits(&state.password))
+            }
+        )),
+        Line::from("Se você esquecer esta senha, ninguém consegue abrir o cofre."),
+        Line::from("Com arquivo-chave, sem ele o cofre também não abre."),
+        Line::from("Para ter um backup, copie o arquivo .bvlt para outro lugar."),
+        Line::from(""),
         Line::from(Span::styled(
-            "Tab: switch field | Enter: create vault | Esc: quit",
-            Style::default().fg(Color::DarkGray),
+            "Tab: próximo campo · Enter: criar cofre · Esc: sair",
+            Style::default().fg(MUTED),
         )),
     ];
     if let Some(ref err) = state.error {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             err.as_str(),
-            Style::default().fg(Color::Red),
+            Style::default().fg(DANGER),
         )));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn draw_unlock(f: &mut Frame, state: &UnlockState, vault_path: &Path) {
-    let area = centered_rect(60, 45, f.area());
+    let area = centered_rect(70, 60, f.area());
     let block = Block::default()
-        .title(" 🔐 Byte Vault — Unlock ")
+        .title(" Byte Vault ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(ACCENT));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let mask = "•".repeat(state.password.chars().count());
     let mut lines = vec![
         Line::from(Span::styled(
-            format!("Vault: {}", vault_path.display()),
-            Style::default().fg(Color::DarkGray),
+            vault_path.display().to_string(),
+            Style::default().fg(MUTED),
+        )),
+        Line::from(Span::styled(
+            if state.auto_locked {
+                "● Cofre bloqueado: 5 minutos sem uso."
+            } else {
+                "● bloqueado"
+            },
+            Style::default().fg(OK),
         )),
         Line::from(""),
-        field_line("Master Password", &mask, state.active_field == 0),
+        field_line("Senha mestra", &mask, state.active_field == 0),
     ];
     if state.requires_keyfile {
         lines.push(field_line(
-            "Keyfile Path",
+            "Arquivo-chave",
             &state.keyfile_path,
             state.active_field == 1,
         ));
     }
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
-        "Enter: unlock | Esc: quit",
-        Style::default().fg(Color::DarkGray),
+        "Enter: desbloquear · Esc: sair",
+        Style::default().fg(MUTED),
     )));
     if let Some(ref err) = state.error {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             err.as_str(),
-            Style::default().fg(Color::Red),
+            Style::default().fg(DANGER),
         )));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
@@ -900,27 +951,27 @@ fn draw_unlock(f: &mut Frame, state: &UnlockState, vault_path: &Path) {
 fn draw_unlock_2fa(f: &mut Frame, state: &Unlock2faState) {
     let area = centered_rect(54, 35, f.area());
     let block = Block::default()
-        .title(" 🛡️  Two-Factor Authentication ")
+        .title(" Código 2FA ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Yellow));
+        .border_style(Style::default().fg(ACCENT));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let mut lines = vec![
-        Line::from("Enter your 6-digit TOTP code or a recovery code:"),
+        Line::from("Do autenticador ou um código de recuperação."),
         Line::from(""),
-        field_line("2FA Code", &state.code, true),
+        field_line("Código 2FA", &state.code, true),
         Line::from(""),
         Line::from(Span::styled(
-            "Enter: verify | Esc: back",
-            Style::default().fg(Color::DarkGray),
+            "Enter: desbloquear · Esc: voltar",
+            Style::default().fg(MUTED),
         )),
     ];
     if let Some(ref err) = state.error {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             err.as_str(),
-            Style::default().fg(Color::Red),
+            Style::default().fg(DANGER),
         )));
     }
     f.render_widget(Paragraph::new(lines), inner);
@@ -939,28 +990,29 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
     // Header bar
     let rem_lock = AUTO_LOCK_SECS.saturating_sub(dash.last_activity.elapsed().as_secs());
     let twofa_badge = if dash.session.data.vault_2fa.is_some() {
-        Span::styled(" [2FA: ON] ", Style::default().fg(Color::Green))
+        Span::styled(" 2FA ligado ", Style::default().fg(OK))
     } else {
-        Span::styled(" [2FA: OFF] ", Style::default().fg(Color::Yellow))
+        Span::styled(" 2FA desligado ", Style::default().fg(WARN))
     };
     let kf_badge = if dash.session.header.requires_keyfile {
-        Span::styled("[KEYFILE] ", Style::default().fg(Color::Cyan))
+        Span::styled("· arquivo-chave ", Style::default().fg(ACCENT))
     } else {
         Span::raw("")
     };
     let header = Paragraph::new(Line::from(vec![
         Span::styled(
-            " 🔐 BYTE VAULT ",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            " Byte Vault ",
+            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
         ),
-        Span::raw(format!("│ {} entries │ ", dash.session.data.entries.len())),
+        Span::raw(match dash.session.data.entries.len() {
+            1 => "│ 1 credencial │ ".to_string(),
+            n => format!("│ {n} credenciais │ "),
+        }),
         twofa_badge,
         kf_badge,
         Span::styled(
-            format!("│ Auto-lock: {}m {:02}s", rem_lock / 60, rem_lock % 60),
-            Style::default().fg(Color::DarkGray),
+            format!("│ Auto-bloqueio {:02}:{:02}", rem_lock / 60, rem_lock % 60),
+            Style::default().fg(MUTED),
         ),
     ]))
     .block(Block::default().borders(Borders::ALL));
@@ -979,13 +1031,13 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
         .split(body[0]);
 
     let search_style = if dash.search_focused {
-        Style::default().fg(Color::Yellow)
+        Style::default().fg(ACCENT)
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(MUTED)
     };
-    let search = Paragraph::new(format!("🔍 {}", dash.search_query)).block(
+    let search = Paragraph::new(format!(" {}", dash.search_query)).block(
         Block::default()
-            .title(" Search (/) ")
+            .title(" Buscar (/) ")
             .borders(Borders::ALL)
             .border_style(search_style),
     );
@@ -1007,13 +1059,13 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
     let list = List::new(items)
         .block(
             Block::default()
-                .title(" Credentials ")
+                .title(" Credenciais ")
                 .borders(Borders::ALL),
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
-                .fg(Color::White)
+                .bg(SURFACE)
+                .fg(TEXT)
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("▶ ");
@@ -1025,14 +1077,17 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
     // Footer status
     let status_text = if let Some((ref msg, when)) = dash.status_msg {
         if when.elapsed() < Duration::from_secs(5) {
-            Span::styled(msg.as_str(), Style::default().fg(Color::Green))
+            Span::styled(msg.as_str(), Style::default().fg(OK))
         } else {
             default_keybindings_span()
         }
     } else {
         default_keybindings_span()
     };
-    f.render_widget(Paragraph::new(Line::from(status_text)), chunks[2]);
+    f.render_widget(
+        Paragraph::new(Line::from(status_text)).wrap(Wrap { trim: true }),
+        chunks[2],
+    );
 
     // Modals
     match &dash.modal {
@@ -1046,19 +1101,23 @@ fn draw_dashboard(f: &mut Frame, dash: &DashboardState) {
 
 fn default_keybindings_span<'a>() -> Span<'a> {
     Span::styled(
-        " a:Add  e:Edit  d:Del  c:Copy Pass  t:Copy 2FA  s:Show  f:Fav  g:Gen  2:Vault 2FA  /:Search  q:Quit",
-        Style::default().fg(Color::DarkGray),
+        " a:Nova  e:Editar  d:Excluir  c:Copiar senha  t:Copiar 2FA  s:Mostrar  f:Favorito  g:Gerar  2:2FA do cofre  /:Buscar  q:Sair",
+        Style::default().fg(MUTED),
     )
 }
 
 fn draw_entry_details(f: &mut Frame, dash: &DashboardState, area: Rect) {
-    let block = Block::default().title(" Details ").borders(Borders::ALL);
+    let block = Block::default().title(" Detalhes ").borders(Borders::ALL);
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let Some(entry) = dash.selected_entry() else {
         f.render_widget(
-            Paragraph::new("No entry selected. Press 'a' to add a new credential."),
+            Paragraph::new(if dash.session.data.entries.is_empty() {
+                "Nenhuma credencial ainda. Aperte 'a' para criar a primeira."
+            } else {
+                "Nenhuma credencial encontrada."
+            }),
             inner,
         );
         return;
@@ -1080,33 +1139,31 @@ fn draw_entry_details(f: &mut Frame, dash: &DashboardState, area: Rect) {
         Line::from(vec![
             Span::styled(
                 &entry.title,
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
             ),
-            Span::raw(format!("  [{}]", entry.category)),
+            Span::raw(format!("  {}", entry.category.label())),
             if entry.favorite {
-                Span::styled("  ★ Favorite", Style::default().fg(Color::Yellow))
+                Span::styled("  ★ Favorito", Style::default().fg(WARN))
             } else {
                 Span::raw("")
             },
         ]),
         Line::from(""),
-        detail_line("Email", entry.email.as_deref().unwrap_or("-")),
-        detail_line("Username", entry.username.as_deref().unwrap_or("-")),
-        detail_line("Password", &pw_display),
+        detail_line("E-mail", entry.email.as_deref().unwrap_or("-")),
+        detail_line("Usuário", entry.username.as_deref().unwrap_or("-")),
+        detail_line("Senha", &pw_display),
         detail_line("URL", entry.url.as_deref().unwrap_or("-")),
         detail_line("Tags", &tags_display),
-        detail_line("Notes", entry.notes.as_deref().unwrap_or("-")),
+        detail_line("Notas", entry.notes.as_deref().unwrap_or("-")),
         Line::from(""),
         Line::from(Span::styled(
             format!(
-                "Created: {}  |  Updated: {}  |  History: {}",
-                entry.created_at.format("%Y-%m-%d"),
-                entry.updated_at.format("%Y-%m-%d %H:%M"),
+                "Criada em {} · Atualizada em {} · Histórico: {}",
+                entry.created_at.format("%d/%m/%Y"),
+                entry.updated_at.format("%d/%m/%Y %H:%M"),
                 entry.password_history.len()
             ),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(MUTED),
         )),
     ];
 
@@ -1118,17 +1175,13 @@ fn draw_entry_details(f: &mut Frame, dash: &DashboardState, area: Rect) {
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), chunks[0]);
 
         if let Ok((code, rem)) = totp.current_code() {
-            let formatted = if code.len() == 6 {
-                format!("{} {}", &code[..3], &code[3..])
-            } else {
-                code
-            };
+            let formatted = format_code(&code);
             let ratio = (rem as f64 / totp.period as f64).clamp(0.0, 1.0);
-            let gauge_color = if rem <= 5 { Color::Red } else { Color::Green };
+            let gauge_color = if rem <= 5 { WARN } else { OK };
             let gauge = Gauge::default()
                 .block(
                     Block::default()
-                        .title(" 🛡️  Live 2FA TOTP (press 't' to copy) ")
+                        .title(" Código 2FA (t copia) ")
                         .borders(Borders::ALL),
                 )
                 .gauge_style(Style::default().fg(gauge_color))
@@ -1143,26 +1196,30 @@ fn draw_entry_details(f: &mut Frame, dash: &DashboardState, area: Rect) {
 }
 
 fn draw_confirm_delete(f: &mut Frame, dash: &DashboardState) {
-    let area = centered_rect(48, 22, f.area());
+    let area = centered_rect(70, 50, f.area());
     f.render_widget(Clear, area);
     let title = dash
         .selected_entry()
         .map(|e| e.title.as_str())
-        .unwrap_or("this entry");
+        .unwrap_or("esta credencial");
     let p = Paragraph::new(vec![
         Line::from(""),
-        Line::from(format!("Delete '{title}' permanently?")),
+        Line::from(format!("Excluir \"{title}\"?")),
+        Line::from(""),
+        Line::from("A senha, o código 2FA e o histórico desta credencial serão apagados."),
+        Line::from("Não dá para desfazer."),
         Line::from(""),
         Line::from(Span::styled(
-            "Press 'y' / Enter to confirm, 'n' / Esc to cancel",
-            Style::default().fg(Color::Yellow),
+            "s: excluir · n ou Esc: cancelar",
+            Style::default().fg(MUTED),
         )),
     ])
+    .wrap(Wrap { trim: false })
     .block(
         Block::default()
-            .title(" Confirm Delete ")
+            .title(" Excluir credencial ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Red)),
+            .border_style(Style::default().fg(DANGER)),
     );
     f.render_widget(p, area);
 }
@@ -1175,28 +1232,26 @@ fn draw_generator_modal(f: &mut Frame, g: &GeneratorState) {
         Line::from(""),
         Line::from(Span::styled(
             g.password.as_str(),
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(OK).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(format!(
-            "Length: {}  |  Entropy: {:.0} bits ({})",
+            "Comprimento: {} · Entropia: {:.0} bits · {}",
             g.length,
             bits,
             strength_label(bits)
         )),
         Line::from(""),
         Line::from(Span::styled(
-            "r: Regenerate  |  +/-: Length  |  c/Enter: Copy  |  Esc: Close",
-            Style::default().fg(Color::DarkGray),
+            "r: gerar outra · +/-: comprimento · c ou Enter: copiar · Esc: fechar",
+            Style::default().fg(MUTED),
         )),
     ])
     .block(
         Block::default()
-            .title(" 🔑 Password Generator ")
+            .title(" Gerador de senhas ")
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Cyan)),
+            .border_style(Style::default().fg(ACCENT)),
     );
     f.render_widget(p, area);
 }
@@ -1205,35 +1260,40 @@ fn draw_entry_form(f: &mut Frame, form: &EntryFormState) {
     let area = centered_rect(72, 72, f.area());
     f.render_widget(Clear, area);
     let title = if form.editing_id.is_some() {
-        " Edit Credential "
+        " Editar credencial "
     } else {
-        " Add Credential "
+        " Nova credencial "
     };
-    let cat_str = form.category.to_string();
+    let cat_str = form.category.label();
+    let pw_display = if form.show_password {
+        form.password.clone()
+    } else {
+        "•".repeat(form.password.chars().count())
+    };
     let mut lines = vec![
-        field_line("Title *", &form.title, form.active_field == 0),
-        field_line("Category (Space)", &cat_str, form.active_field == 1),
-        field_line("Email", &form.email, form.active_field == 2),
-        field_line("Username", &form.username, form.active_field == 3),
+        field_line("Título *", &form.title, form.active_field == 0),
+        field_line("Categoria (espaço)", cat_str, form.active_field == 1),
+        field_line("E-mail", &form.email, form.active_field == 2),
+        field_line("Usuário", &form.username, form.active_field == 3),
         field_line(
-            "Password (Ctrl+G gen)",
-            &form.password,
+            "Senha",
+            &pw_display,
             form.active_field == 4,
         ),
         field_line("URL", &form.url, form.active_field == 5),
-        field_line("TOTP Secret / URI", &form.totp, form.active_field == 6),
-        field_line("Tags (comma sep)", &form.tags, form.active_field == 7),
-        field_line("Notes", &form.notes, form.active_field == 8),
+        field_line("Segredo ou link 2FA", &form.totp, form.active_field == 6),
+        field_line("Tags (com vírgula)", &form.tags, form.active_field == 7),
+        field_line("Notas", &form.notes, form.active_field == 8),
         Line::from(""),
         Line::from(Span::styled(
-            "Tab/↑↓: Navigate | Ctrl+G: Gen Password | Ctrl+S: Save | Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            "Tab/↑↓: campos · Ctrl+G: gerar senha · Ctrl+P: mostrar senha · Ctrl+S: salvar · Esc: cancelar",
+            Style::default().fg(MUTED),
         )),
     ];
     if let Some(ref err) = form.error {
         lines.push(Line::from(Span::styled(
             err.as_str(),
-            Style::default().fg(Color::Red),
+            Style::default().fg(DANGER),
         )));
     }
     let p = Paragraph::new(lines)
@@ -1241,75 +1301,82 @@ fn draw_entry_form(f: &mut Frame, form: &EntryFormState) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Cyan)),
+                .border_style(Style::default().fg(ACCENT)),
         )
         .wrap(Wrap { trim: false });
     f.render_widget(p, area);
 }
 
 fn draw_vault_2fa_modal(f: &mut Frame, dash: &DashboardState, m: &Vault2faModalState) {
-    let area = centered_rect(68, 55, f.area());
+    let area = centered_rect(80, 80, f.area());
     f.render_widget(Clear, area);
     let mut lines = Vec::new();
 
     if let Some(ref codes) = m.recovery_codes {
         lines.push(Line::from(Span::styled(
-            "✓ Vault 2FA Enabled! Save these one-time recovery codes:",
-            Style::default().fg(Color::Green),
+            "✓ 2FA do cofre ligado. Guarde estes códigos de recuperação:",
+            Style::default().fg(OK),
         )));
         lines.push(Line::from(""));
         for c in codes {
             lines.push(Line::from(format!("  {c}")));
         }
         lines.push(Line::from(""));
-        lines.push(Line::from("Press Enter or Esc to close."));
+        lines.push(Line::from("Cada um vale uma vez. Enter ou Esc: fechar"));
     } else if dash.session.data.vault_2fa.is_some() {
-        lines.push(Line::from("Vault-level TOTP 2FA is currently ENABLED."));
+        lines.push(Line::from("O 2FA do cofre está ligado."));
+        lines.push(Line::from(""));
+        lines.push(Line::from(
+            "Para desligar, digite o código 2FA atual ou um de recuperação.",
+        ));
+        lines.push(Line::from(
+            "O cofre vai abrir sem código, e os de recuperação deixam de valer.",
+        ));
+        lines.push(Line::from(""));
+        lines.push(field_line("Código 2FA atual", &m.code_input, true));
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
-            "Press 'd' to disable Vault 2FA, or Esc to close.",
-            Style::default().fg(Color::Yellow),
+            "Enter: desligar 2FA · Esc: fechar",
+            Style::default().fg(MUTED),
         )));
     } else {
         lines.push(Line::from(
-            "Add this secret to your authenticator app (Google Auth, Aegis, etc.):",
+            "Adicione este segredo ao seu autenticador (Google Authenticator, Aegis etc.):",
         ));
         lines.push(Line::from(""));
         if let Some(ref sec) = m.pending_secret {
             lines.push(Line::from(Span::styled(
-                format!("Secret: {sec}"),
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
+                format!("Segredo: {sec}"),
+                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
             )));
         }
         if let Some(ref uri) = m.pending_uri {
             lines.push(Line::from(Span::styled(
-                format!("URI: {uri}"),
-                Style::default().fg(Color::DarkGray),
+                format!("Link: {uri}"),
+                Style::default().fg(MUTED),
             )));
         }
         lines.push(Line::from(""));
-        lines.push(field_line("Enter 6-digit code", &m.code_input, true));
+        lines.push(field_line("Código de 6 dígitos", &m.code_input, true));
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
-            "Enter: verify & enable | Esc: cancel",
-            Style::default().fg(Color::DarkGray),
+            "Enter: ligar 2FA · Esc: cancelar",
+            Style::default().fg(MUTED),
         )));
-        if let Some(ref err) = m.error {
-            lines.push(Line::from(Span::styled(
-                err.as_str(),
-                Style::default().fg(Color::Red),
-            )));
-        }
+    }
+    if let Some(ref err) = m.error {
+        lines.push(Line::from(Span::styled(
+            err.as_str(),
+            Style::default().fg(DANGER),
+        )));
     }
 
     let p = Paragraph::new(lines)
         .block(
             Block::default()
-                .title(" 🛡️  Vault Two-Factor Authentication ")
+                .title(" 2FA do cofre ")
                 .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Yellow)),
+                .border_style(Style::default().fg(ACCENT)),
         )
         .wrap(Wrap { trim: false });
     f.render_widget(p, area);
@@ -1317,25 +1384,20 @@ fn draw_vault_2fa_modal(f: &mut Frame, dash: &DashboardState, m: &Vault2faModalS
 
 fn field_line<'a>(label: &'a str, value: &'a str, active: bool) -> Line<'a> {
     let label_style = if active {
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::Gray)
+        Style::default().fg(MUTED)
     };
     let cursor = if active { "█" } else { "" };
     Line::from(vec![
-        Span::styled(format!("{label:<22}: "), label_style),
+        Span::styled(format!("{label:<24}: "), label_style),
         Span::raw(format!("{value}{cursor}")),
     ])
 }
 
 fn detail_line<'a>(label: &'a str, value: &'a str) -> Line<'a> {
     Line::from(vec![
-        Span::styled(
-            format!("{label:<10}: "),
-            Style::default().fg(Color::DarkGray),
-        ),
+        Span::styled(format!("{label:<10}: "), Style::default().fg(MUTED)),
         Span::raw(value),
     ])
 }

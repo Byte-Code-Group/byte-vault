@@ -30,10 +30,11 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
 </svg>
   <!-- ========== AUTH / UNLOCK / CREATE SCREEN ========== -->
   <div id="splash" class="splash">
-  <img src="img/logo.png" alt="" />
+  <img src="img/simbolo-fundo-escuro.svg" alt="" />
   <div class="splash-bar"><span></span></div>
 </div>
 
@@ -41,10 +42,10 @@
     <div class="auth-card">
       <div class="progress-line"></div>
       <div class="auth-brand">
-        <img src="img/logo.png" alt="Byte Vault" />
+        <img src="img/simbolo-fundo-escuro.svg" alt="" />
         <div>
           <h1>Byte Vault</h1>
-          <p class="muted">Cofre de Senhas Offline &amp; Autenticador 2FA</p>
+          <p class="muted">Cofre de senhas offline e autenticador 2FA</p>
         </div>
       </div>
 
@@ -55,59 +56,64 @@
 
       <!-- Create Vault Form -->
       <form id="create-form" class="auth-form hidden">
-        <div class="badge-info">Nenhum cofre encontrado neste caminho. Crie sua senha mestra abaixo.</div>
-        <label class="field">
-          <span>Senha Mestra</span>
+        <p class="muted">Nenhum cofre encontrado neste caminho. Crie sua senha mestra abaixo.</p>
+        <div class="field">
+          <label for="create-pw">Senha mestra</label>
           <div class="input-group">
-            <input id="create-pw" type="password" placeholder="Crie uma senha forte" autocomplete="new-password" required />
-            <button type="button" class="btn-icon toggle-pw" data-target="create-pw"><svg class="ico"><use href="#i-eye"/></svg></button>
+            <input id="create-pw" class="mono" type="password" placeholder="Crie uma senha forte" autocomplete="new-password" aria-describedby="create-strength" required />
+            <button type="button" class="btn-icon toggle-pw" data-target="create-pw" aria-label="Mostrar senha"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
           </div>
-        </label>
+          <small id="create-strength" class="hint num" aria-live="polite"></small>
+        </div>
         <label class="field">
-          <span>Confirmar Senha Mestra</span>
-          <input id="create-pw-confirm" type="password" placeholder="Repita a senha mestra" autocomplete="new-password" required />
+          <span>Confirmar senha mestra</span>
+          <input id="create-pw-confirm" class="mono" type="password" placeholder="Repita a senha mestra" autocomplete="new-password" required />
         </label>
-        <label class="field">
-          <span>Keyfile Criptográfico (Opcional · 2FA de Hardware/Arquivo)</span>
+        <div class="field">
+          <label for="create-keyfile">Arquivo-chave (opcional)</label>
           <div class="input-group">
-            <input id="create-keyfile" type="text" placeholder="Opcional: caminho para arquivo .key" />
-            <button id="btn-create-kf-browse" type="button" class="btn-ghost btn-sm">Gerar / Escolher</button>
+            <input id="create-keyfile" class="mono" type="text" placeholder="Caminho do arquivo .key" aria-describedby="create-keyfile-hint" />
+            <button id="btn-create-kf-browse" type="button" class="btn-ghost btn-sm">Gerar ou escolher</button>
           </div>
-        </label>
+          <small id="create-keyfile-hint" class="hint">Sem ele o cofre não abre.</small>
+        </div>
         <label class="check-row">
           <input id="create-enable-2fa" type="checkbox" checked />
-          <span>Ativar Google Authenticator (QR Code) ao criar o cofre</span>
+          <span>Ativar código 2FA para abrir o cofre</span>
         </label>
-        <div id="create-error" class="form-error hidden"></div>
-        <button type="submit" class="btn-primary btn-block">Criar Cofre Criptografado</button>
+        <div class="badge-info">Se você esquecer esta senha, ninguém consegue abrir o cofre. Para ter um backup, copie o arquivo .bvlt para outro lugar.</div>
+        <div id="create-error" class="form-error hidden" role="alert"></div>
+        <button type="submit" class="btn-primary btn-block">Criar cofre</button>
       </form>
 
       <!-- Unlock Vault Form -->
       <form id="unlock-form" class="auth-form hidden">
-        <label class="field">
-          <span>Senha Mestra</span>
+        <div class="field">
+          <label for="unlock-pw">Senha mestra</label>
           <div class="input-group">
-            <input id="unlock-pw" type="password" placeholder="Digite sua senha mestra" autocomplete="current-password" required />
-            <button type="button" class="btn-icon toggle-pw" data-target="unlock-pw"><svg class="ico"><use href="#i-eye"/></svg></button>
+            <input id="unlock-pw" class="mono" type="password" placeholder="Digite sua senha mestra" autocomplete="current-password" aria-describedby="unlock-error" required />
+            <button type="button" class="btn-icon toggle-pw" data-target="unlock-pw" aria-label="Mostrar senha"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
           </div>
-        </label>
-        <label id="unlock-kf-group" class="field hidden">
-          <span>Keyfile Obrigatório</span>
+        </div>
+        <div id="unlock-kf-group" class="field hidden">
+          <label for="unlock-keyfile">Arquivo-chave</label>
           <div class="input-group">
-            <input id="unlock-keyfile" type="text" placeholder="Selecione o arquivo .key" />
+            <input id="unlock-keyfile" class="mono" type="text" placeholder="Caminho do arquivo .key" />
             <button id="btn-unlock-kf-browse" type="button" class="btn-ghost btn-sm">Procurar</button>
           </div>
-        </label>
-        <label id="unlock-2fa-group" class="field hidden">
-          <span>Código 2FA (TOTP ou Código de Recuperação)</span>
-          <input id="unlock-2fa" type="text" placeholder="000000 ou ABCD-EFGH-IJKL" autocomplete="one-time-code" />
-        </label>
-        <div id="unlock-error" class="form-error hidden"></div>
-        <button type="submit" class="btn-primary btn-block">Desbloquear Cofre</button>
+        </div>
+        <div id="unlock-2fa-group" class="field hidden">
+          <label for="unlock-2fa">Código 2FA</label>
+          <input id="unlock-2fa" class="mono" type="text" placeholder="000000 ou ABCD-EFGH-IJKL" autocomplete="one-time-code" aria-describedby="unlock-2fa-hint" />
+          <small id="unlock-2fa-hint" class="hint">Do autenticador ou um código de recuperação.</small>
+        </div>
+        <div id="unlock-error" class="form-error hidden" role="alert"></div>
+        <button type="submit" class="btn-primary btn-block">Desbloquear cofre</button>
       </form>
 
       <div class="auth-footer">
-        <span>Argon2id · XChaCha20-Poly1305 · 100% Offline</span>
+        <button type="button" class="update-btn btn-ghost btn-sm btn-block hidden"></button>
+        <span>Argon2id · XChaCha20-Poly1305 · o cofre não sai do computador</span>
       </div>
     </div>
   </div>
@@ -117,7 +123,7 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand">
-        <img src="img/logo.png" alt="Byte Vault" />
+        <img src="img/simbolo-fundo-escuro.svg" alt="" />
         <div>
           <b>Byte Vault</b>
           <small id="sidebar-count" class="num">0 credenciais</small>
@@ -126,35 +132,40 @@
 
       <nav class="nav">
         <button class="nav-item active" data-filter="all">
-          <span class="nav-ico"><svg class="ico"><use href="#i-layers"/></svg></span> Todos os itens
+          <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg></span> Todos os itens
         </button>
         <button class="nav-item" data-filter="favorites">
-          <span class="nav-ico"><svg class="ico"><use href="#i-star"/></svg></span> Favoritos
+          <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg></span> Favoritos
         </button>
         <div class="nav-sep">Categorias</div>
-        <button class="nav-item" data-filter="Login"><span class="nav-ico"><svg class="ico"><use href="#i-globe"/></svg></span> Logins</button>
-        <button class="nav-item" data-filter="Email"><span class="nav-ico"><svg class="ico"><use href="#i-mail"/></svg></span> E-mails</button>
-        <button class="nav-item" data-filter="Card"><span class="nav-ico"><svg class="ico"><use href="#i-card"/></svg></span> Cartões</button>
-        <button class="nav-item" data-filter="API Key"><span class="nav-ico"><svg class="ico"><use href="#i-key"/></svg></span> Chaves API</button>
-        <button class="nav-item" data-filter="Note"><span class="nav-ico"><svg class="ico"><use href="#i-note"/></svg></span> Notas</button>
-        <button class="nav-item" data-filter="Other"><span class="nav-ico"><svg class="ico"><use href="#i-box"/></svg></span> Outros</button>
+        <button class="nav-item" data-filter="Login"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-globe"/></svg></span> Logins</button>
+        <button class="nav-item" data-filter="Email"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-mail"/></svg></span> E-mails</button>
+        <button class="nav-item" data-filter="Card"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-card"/></svg></span> Cartões</button>
+        <button class="nav-item" data-filter="API Key"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg></span> Chaves API</button>
+        <button class="nav-item" data-filter="Note"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-note"/></svg></span> Notas</button>
+        <button class="nav-item" data-filter="Other"><span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-box"/></svg></span> Outros</button>
 
         <div class="nav-sep">Ferramentas</div>
         <button id="nav-generator" class="nav-item">
-          <span class="nav-ico"><svg class="ico"><use href="#i-dice"/></svg></span> Gerador de Senhas
+          <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg></span> Gerador de senhas
         </button>
         <button id="nav-2fa" class="nav-item">
-          <span class="nav-ico"><svg class="ico"><use href="#i-shield"/></svg></span> Segurança 2FA
-          <span id="badge-2fa" class="pill off">OFF</span>
+          <span class="nav-ico"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg></span> 2FA do cofre
+          <span id="badge-2fa" class="pill off">desligado</span>
         </button>
       </nav>
 
       <div class="sidebar-foot">
+        <button type="button" class="update-btn btn-ghost btn-sm btn-block hidden"></button>
+        <label class="check-row" title="Consulta só o número da versão mais nova. Nada do cofre é enviado.">
+          <input id="update-toggle" type="checkbox" />
+          <span>Avisar versão nova</span>
+        </label>
         <div class="lock-timer">
           <span class="dot-ok"></span>
           <span id="auto-lock-label" class="num">Auto-bloqueio 05:00</span>
         </div>
-        <button id="btn-lock" class="btn-ghost btn-block" type="button"><svg class="ico"><use href="#i-lock"/></svg>Bloquear Cofre</button>
+        <button id="btn-lock" class="btn-ghost btn-block" type="button"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Bloquear cofre</button>
       </div>
     </aside>
 
@@ -162,10 +173,10 @@
     <main class="main">
       <header class="topbar">
         <div class="search-wrap">
-          <span class="search-ico"><svg class="ico"><use href="#i-search"/></svg></span>
-          <input id="search-input" type="search" placeholder="Buscar por título, e-mail, usuário, URL ou tag..." />
+          <span class="search-ico"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <input id="search-input" type="search" aria-label="Buscar credenciais" placeholder="Buscar por título, e-mail, usuário, URL ou tag..." />
         </div>
-        <button id="btn-new-entry" class="btn-primary" type="button"><svg class="ico"><use href="#i-plus"/></svg>Nova Credencial</button>
+        <button id="btn-new-entry" class="btn-primary" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Nova credencial</button>
       </header>
 
       <section class="workspace">
@@ -177,9 +188,9 @@
         <!-- Entry Detail -->
         <div class="detail-pane">
           <div id="detail-empty" class="detail-empty">
-            <img src="img/logo.png" alt="" />
-            <h3>Selecione uma credencial</h3>
-            <p class="muted">Escolha um item à esquerda ou clique em <b><svg class="ico"><use href="#i-plus"/></svg>Nova Credencial</b> para começar.</p>
+            <img src="img/simbolo-fundo-escuro.svg" alt="" />
+            <h3 id="detail-empty-title">Selecione uma credencial</h3>
+            <p class="muted">Clique em <b>Nova credencial</b> para adicionar.</p>
           </div>
           <div id="detail-card" class="detail-card hidden"></div>
         </div>
@@ -188,11 +199,11 @@
   </div>
 
   <!-- ========== MODAL: ADD / EDIT ENTRY ========== -->
-  <div id="modal-entry" class="modal-backdrop hidden">
+  <dialog id="modal-entry" class="modal-backdrop" aria-labelledby="modal-entry-title">
     <div class="modal">
       <div class="modal-head">
-        <h3 id="modal-entry-title">Nova Credencial</h3>
-        <button class="btn-icon modal-close" data-close="modal-entry" type="button"><svg class="ico"><use href="#i-x"/></svg></button>
+        <h3 id="modal-entry-title">Nova credencial</h3>
+        <button class="btn-icon modal-close" data-close="modal-entry" type="button" aria-label="Fechar"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <form id="entry-form" class="modal-body">
         <input id="ef-id" type="hidden" />
@@ -201,8 +212,8 @@
             <span>Título *</span>
             <input id="ef-title" type="text" placeholder="Ex: GitHub, Gmail, Banco..." required />
           </label>
-          <label class="field">
-            <span>Categoria</span>
+          <div class="field">
+            <span id="ef-category-label">Categoria</span>
             <select id="ef-category">
               <option value="Login" data-icon="globe">Login</option>
               <option value="Email" data-icon="mail">E-mail</option>
@@ -211,63 +222,80 @@
               <option value="Note" data-icon="note">Nota</option>
               <option value="Other" data-icon="box">Outro</option>
             </select>
-          </label>
+          </div>
         </div>
-        <div class="grid-2">
-          <label class="field">
+        <!-- layoutEntryFields() moves the fields the category doesn't use into "Mais campos" -->
+        <div id="ef-main" class="fields-flow">
+          <label class="field" data-field="email">
             <span>E-mail</span>
             <input id="ef-email" type="email" placeholder="seu@email.com" />
           </label>
-          <label class="field">
+          <label class="field" data-field="username">
             <span>Usuário</span>
-            <input id="ef-username" type="text" placeholder="username" />
+            <input id="ef-username" type="text" placeholder="seu-usuario" />
           </label>
-        </div>
-        <label class="field">
-          <span>Senha</span>
-          <div class="input-group">
-            <input id="ef-password" type="password" placeholder="Digite ou gere uma senha forte" />
-            <button type="button" class="btn-icon toggle-pw" data-target="ef-password"><svg class="ico"><use href="#i-eye"/></svg></button>
-            <button id="btn-ef-gen" type="button" class="btn-ghost btn-sm"><svg class="ico"><use href="#i-dice"/></svg>Gerar</button>
+          <div class="field wide" data-field="password">
+            <label for="ef-password">Senha</label>
+            <div class="input-group">
+              <input id="ef-password" class="mono" type="password" placeholder="Digite ou gere uma senha forte" />
+              <button type="button" class="btn-icon toggle-pw" data-target="ef-password" aria-label="Mostrar senha"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg></button>
+              <button id="btn-ef-gen" type="button" class="btn-ghost btn-sm"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg>Gerar</button>
+            </div>
           </div>
-        </label>
-        <div class="grid-2">
-          <label class="field">
-            <span>URL / Site</span>
+          <label class="field" data-field="url">
+            <span>URL / site</span>
             <input id="ef-url" type="url" placeholder="https://..." />
           </label>
-          <label class="field">
+          <label class="field" data-field="tags">
             <span>Tags (separadas por vírgula)</span>
             <input id="ef-tags" type="text" placeholder="trabalho, dev, banco" />
           </label>
+          <label class="field wide" data-field="totp">
+            <span>Código 2FA (segredo ou link otpauth://)</span>
+            <input id="ef-totp" class="mono" type="text" placeholder="Opcional: JBSWY3DPEHPK3PXP" />
+          </label>
+          <label class="field wide" data-field="notes">
+            <span>Notas</span>
+            <textarea id="ef-notes" rows="3" placeholder="Observações, perguntas de segurança, etc."></textarea>
+          </label>
         </div>
-        <label class="field">
-          <span>2FA TOTP (Segredo Base32 ou URI otpauth://)</span>
-          <input id="ef-totp" type="text" placeholder="Opcional: JBSWY3DPEHPK3PXP ou otpauth://totp/..." />
-        </label>
-        <label class="field">
-          <span>Notas</span>
-          <textarea id="ef-notes" rows="3" placeholder="Observações, perguntas de segurança, etc."></textarea>
-        </label>
+        <details id="ef-more">
+          <summary>Mais campos</summary>
+          <div id="ef-more-body" class="fields-flow"></div>
+        </details>
         <label class="check-row">
           <input id="ef-favorite" type="checkbox" />
           <span>Marcar como favorito</span>
         </label>
-        <div id="ef-error" class="form-error hidden"></div>
+        <div id="ef-error" class="form-error hidden" role="alert"></div>
         <div class="modal-foot">
           <button class="btn-ghost modal-close" data-close="modal-entry" type="button">Cancelar</button>
-          <button type="submit" class="btn-primary">Salvar Credencial</button>
+          <button type="submit" class="btn-primary">Salvar credencial</button>
         </div>
       </form>
     </div>
-  </div>
+  </dialog>
+
+  <!-- ========== MODAL: DELETE ENTRY ========== -->
+  <dialog id="modal-delete" class="modal-backdrop" aria-labelledby="delete-title" aria-describedby="delete-text">
+    <div class="modal modal-sm">
+      <div class="modal-body">
+        <h3 id="delete-title"></h3>
+        <p id="delete-text" class="muted">A senha, o código 2FA e o histórico desta credencial serão apagados. Não dá para desfazer.</p>
+        <div class="modal-foot">
+          <button class="btn-ghost modal-close" data-close="modal-delete" type="button">Cancelar</button>
+          <button id="btn-confirm-delete" class="btn-danger" type="button"></button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <!-- ========== MODAL: PASSWORD GENERATOR ========== -->
-  <div id="modal-gen" class="modal-backdrop hidden">
+  <dialog id="modal-gen" class="modal-backdrop" aria-labelledby="gen-title">
     <div class="modal modal-sm">
       <div class="modal-head">
-        <h3><svg class="ico"><use href="#i-dice"/></svg>Gerador de Senhas</h3>
-        <button class="btn-icon modal-close" data-close="modal-gen" type="button"><svg class="ico"><use href="#i-x"/></svg></button>
+        <h3 id="gen-title"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg>Gerador de senhas</h3>
+        <button class="btn-icon modal-close" data-close="modal-gen" type="button" aria-label="Fechar"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="gen-preview">
@@ -287,23 +315,23 @@
           <label class="check-row"><input id="gen-ambig" type="checkbox" /> Excluir ambíguos (I, l, 1, O, 0)</label>
         </div>
         <div class="modal-foot">
-          <button id="btn-gen-regen" class="btn-ghost" type="button"><svg class="ico"><use href="#i-refresh"/></svg>Gerar Outra</button>
-          <button class="btn-primary modal-close" data-close="modal-gen" type="button">Fechar</button>
+          <button id="btn-gen-regen" class="btn-ghost" type="button"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Gerar outra</button>
+          <button class="btn-ghost modal-close" data-close="modal-gen" type="button">Fechar</button>
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- ========== MODAL: VAULT 2FA ========== -->
-  <div id="modal-2fa" class="modal-backdrop hidden">
+  <dialog id="modal-2fa" class="modal-backdrop" aria-labelledby="twofa-title">
     <div class="modal modal-sm">
       <div class="modal-head">
-        <h3><svg class="ico"><use href="#i-shield"/></svg>Autenticação de Dois Fatores</h3>
-        <button class="btn-icon modal-close" data-close="modal-2fa" type="button"><svg class="ico"><use href="#i-x"/></svg></button>
+        <h3><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg><span id="twofa-title">2FA do cofre</span></h3>
+        <button class="btn-icon modal-close" data-close="modal-2fa" type="button" aria-label="Fechar"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
       <div id="twofa-body" class="modal-body"></div>
     </div>
-  </div>
+  </dialog>
 
   <!-- ========== TOAST ========== -->
   <div id="toast" class="toast" role="status"></div>

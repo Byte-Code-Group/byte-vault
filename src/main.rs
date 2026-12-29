@@ -6,7 +6,7 @@ use clap::Parser;
 fn main() {
     let cli = Cli::parse();
     if let Err(err) = run_cli(cli) {
-        eprintln!("Error: {err}");
+        eprintln!("Erro: {err}");
         process::exit(1);
     }
 }

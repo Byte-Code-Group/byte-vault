@@ -80,13 +80,13 @@ impl TotpConfig {
 
     /// Parses an `otpauth://totp/...` URI.
     pub fn from_otpauth_uri(uri: &str) -> Result<Self, VaultError> {
-        let rest = uri
-            .strip_prefix("otpauth://totp/")
-            .ok_or_else(|| VaultError::InvalidTotpUri("must start with otpauth://totp/".into()))?;
+        let rest = uri.strip_prefix("otpauth://totp/").ok_or_else(|| {
+            VaultError::InvalidTotpUri("o link deve começar com otpauth://totp/".into())
+        })?;
 
         let (label_part, query_part) = rest
             .split_once('?')
-            .ok_or_else(|| VaultError::InvalidTotpUri("missing query parameters".into()))?;
+            .ok_or_else(|| VaultError::InvalidTotpUri("o link está incompleto".into()))?;
 
         // Split on the literal ':' before decoding so an encoded %3A inside the issuer survives.
         let label = percent_decode(label_part);
@@ -118,26 +118,28 @@ impl TotpConfig {
                             "SHA512" => TotpAlgorithm::Sha512,
                             other => {
                                 return Err(VaultError::InvalidTotpUri(format!(
-                                    "unsupported algorithm: {other}"
+                                    "algoritmo não suportado: {other}"
                                 )))
                             }
                         };
                     }
                     "digits" => {
                         digits = val.parse::<u32>().map_err(|_| {
-                            VaultError::InvalidTotpUri("invalid digits parameter".into())
+                            VaultError::InvalidTotpUri("número de dígitos inválido".into())
                         })?;
                         if digits != 6 && digits != 8 {
-                            return Err(VaultError::InvalidTotpUri("digits must be 6 or 8".into()));
+                            return Err(VaultError::InvalidTotpUri(
+                                "o código deve ter 6 ou 8 dígitos".into(),
+                            ));
                         }
                     }
                     "period" => {
-                        period = val.parse::<u64>().map_err(|_| {
-                            VaultError::InvalidTotpUri("invalid period parameter".into())
-                        })?;
+                        period = val
+                            .parse::<u64>()
+                            .map_err(|_| VaultError::InvalidTotpUri("período inválido".into()))?;
                         if period == 0 {
                             return Err(VaultError::InvalidTotpUri(
-                                "period must be greater than 0".into(),
+                                "o período deve ser maior que 0".into(),
                             ));
                         }
                     }
@@ -147,7 +149,7 @@ impl TotpConfig {
         }
 
         let secret =
-            secret.ok_or_else(|| VaultError::InvalidTotpUri("missing secret parameter".into()))?;
+            secret.ok_or_else(|| VaultError::InvalidTotpUri("falta o segredo no link".into()))?;
         decode_base32(&secret)?;
 
         Ok(Self {
@@ -252,6 +254,14 @@ impl TotpConfig {
     }
 }
 
+/// Splits 6-digit codes in two groups of three, easier to read and type.
+pub fn format_code(code: &str) -> String {
+    match code.len() {
+        6 => format!("{} {}", &code[..3], &code[3..]),
+        _ => code.to_string(),
+    }
+}
+
 /// Generates a new cryptographically random 160-bit Base32 TOTP secret.
 pub fn generate_totp_secret() -> String {
     let mut bytes = [0u8; 20];
@@ -261,8 +271,9 @@ pub fn generate_totp_secret() -> String {
 
 /// Renders a compact Unicode QR code for terminal display.
 pub fn render_qr_ascii(data: &str) -> Result<String, VaultError> {
-    let code = QrCode::new(data.as_bytes())
-        .map_err(|e| VaultError::InvalidTotpUri(format!("QR generation failed: {e}")))?;
+    let code = QrCode::new(data.as_bytes()).map_err(|e| {
+        VaultError::InvalidTotpUri(format!("não foi possível gerar o QR code: {e}"))
+    })?;
     Ok(code
         .render::<unicode::Dense1x2>()
         .dark_color(unicode::Dense1x2::Light)
@@ -280,9 +291,9 @@ fn normalize_base32(secret: &str) -> String {
 }
 
 fn decode_base32(secret: &str) -> Result<Vec<u8>, VaultError> {
-    BASE32_NOPAD
-        .decode(secret.as_bytes())
-        .map_err(|e| VaultError::InvalidTotpUri(format!("invalid Base32 secret: {e}")))
+    BASE32_NOPAD.decode(secret.as_bytes()).map_err(|e| {
+        VaultError::InvalidTotpUri(format!("use só letras de A a Z e números de 2 a 7 ({e})"))
+    })
 }
 
 fn percent_decode(s: &str) -> String {

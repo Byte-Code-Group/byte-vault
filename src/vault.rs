@@ -55,6 +55,18 @@ impl Category {
             Self::Other => Self::Login,
         }
     }
+
+    /// Name shown to people. `Display` is the stable identifier used by the UI and `FromStr`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Login => "Login",
+            Self::Email => "E-mail",
+            Self::Card => "Cartão",
+            Self::ApiKey => "Chave API",
+            Self::Note => "Nota",
+            Self::Other => "Outro",
+        }
+    }
 }
 
 impl std::fmt::Display for Category {
@@ -78,11 +90,11 @@ impl FromStr for Category {
             "login" => Ok(Self::Login),
             "email" => Ok(Self::Email),
             "card" => Ok(Self::Card),
-            "apikey" | "api_key" | "api-key" | "api" => Ok(Self::ApiKey),
+            "apikey" | "api key" | "api_key" | "api-key" | "api" => Ok(Self::ApiKey),
             "note" | "notes" => Ok(Self::Note),
             "other" => Ok(Self::Other),
-            other => Err(VaultError::InvalidHeader(format!(
-                "unknown category: {other}"
+            other => Err(VaultError::InvalidInput(format!(
+                "Categoria desconhecida: {other}"
             ))),
         }
     }
@@ -233,6 +245,8 @@ pub struct VaultSession {
     pub header: VaultHeader,
     master_key: Zeroizing<[u8; 32]>,
     pub data: VaultData,
+    /// Hash of the recovery code spent to open this session.
+    used_recovery_hash: Option<String>,
 }
 
 impl VaultSession {
@@ -253,6 +267,7 @@ impl VaultSession {
             header,
             master_key,
             data: VaultData::default(),
+            used_recovery_hash: None,
         };
         session.save()?;
         Ok(session)
@@ -289,6 +304,7 @@ impl VaultSession {
             header,
             master_key,
             data,
+            used_recovery_hash: None,
         };
 
         if let Some(ref two_fa) = session.data.vault_2fa {
@@ -306,6 +322,7 @@ impl VaultSession {
                         mut_2fa.recovery_hashes.remove(pos);
                     }
                     session.save()?;
+                    session.used_recovery_hash = Some(candidate_hash);
                 } else {
                     return Err(VaultError::TotpInvalid);
                 }
@@ -354,6 +371,29 @@ impl VaultSession {
         self.header = new_header;
         self.master_key = new_key;
         self.save()
+    }
+
+    /// Turns vault-level 2FA off after checking a current TOTP code or a recovery code.
+    ///
+    /// The recovery code spent to open this session is accepted too; otherwise someone who lost
+    /// the authenticator and used their last code would be locked out for good.
+    pub fn disable_2fa(&mut self, code: &str) -> Result<(), VaultError> {
+        let Some(ref two_fa) = self.data.vault_2fa else {
+            return Ok(());
+        };
+        let hash = hash_recovery_code(code);
+        if !two_fa.config.verify_code(code, 1)?
+            && !two_fa.recovery_hashes.contains(&hash)
+            && self.used_recovery_hash.as_ref() != Some(&hash)
+        {
+            return Err(VaultError::TotpInvalid);
+        }
+        let previous = self.data.vault_2fa.take();
+        if let Err(e) = self.save() {
+            self.data.vault_2fa = previous;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Returns entries matching `query`, sorted with favorites first, then by title.
@@ -411,7 +451,7 @@ impl VaultSession {
             1 => Ok(matches[0]),
             0 => Err(VaultError::EntryNotFound(query.to_string())),
             _ => Err(VaultError::EntryNotFound(format!(
-                "multiple entries match '{query}'; please be more specific or use the entry ID"
+                "mais de uma corresponde a \"{query}\"; escreva o título completo ou use o ID"
             ))),
         }
     }

@@ -13,7 +13,7 @@ use crate::password_gen::{
     estimate_entropy_bits, generate_password, generate_recovery_codes, strength_label,
     PasswordOptions,
 };
-use crate::totp::{generate_totp_secret, render_qr_ascii, TotpConfig};
+use crate::totp::{format_code, generate_totp_secret, render_qr_ascii, TotpConfig};
 use crate::vault::{
     default_vault_path, write_secure_file, Category, VaultEntry, VaultSession, VaultTotpSettings,
 };
@@ -22,15 +22,15 @@ use crate::vault::{
 #[command(
     name = "byte-vault",
     version,
-    about = "Secure offline-first password manager and 2FA authenticator",
+    about = "Cofre de senhas offline e autenticador 2FA",
     long_about = None
 )]
 pub struct Cli {
-    /// Path to the encrypted vault file (.bvlt)
+    /// Caminho do cofre (.bvlt)
     #[arg(long, global = true, value_name = "FILE")]
     pub vault: Option<PathBuf>,
 
-    /// Path to a keyfile for two-factor vault encryption
+    /// Caminho do arquivo-chave
     #[arg(long, global = true, value_name = "FILE")]
     pub keyfile: Option<PathBuf>,
 
@@ -40,146 +40,146 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Launch the interactive terminal UI (default)
+    /// Abre a interface de terminal (padrão)
     Tui,
 
-    /// Initialize a new encrypted vault
+    /// Cria um cofre
     Init {
-        /// Generate and bind a cryptographic keyfile at this path
+        /// Usa um arquivo-chave neste caminho (gera um se não existir)
         #[arg(long, value_name = "FILE")]
         with_keyfile: Option<PathBuf>,
 
-        /// Enable vault-level TOTP two-factor authentication right away
+        /// Já liga o 2FA do cofre
         #[arg(long)]
         with_2fa: bool,
     },
 
-    /// Add a new credential entry
+    /// Adiciona uma credencial
     Add(AddArgs),
 
-    /// Retrieve and display an entry
+    /// Mostra uma credencial
     Get {
-        /// Entry title, partial title, or UUID
+        /// Título, parte do título ou ID
         query: String,
 
-        /// Reveal the plaintext password in terminal output
+        /// Mostra a senha no terminal
         #[arg(long)]
         show_password: bool,
 
-        /// Copy the password to clipboard (auto-clears after 20s)
+        /// Copia a senha (limpa em 20 s)
         #[arg(short, long)]
         copy: bool,
 
-        /// Copy the TOTP 2FA code to clipboard instead of the password
+        /// Copia o código 2FA em vez da senha
         #[arg(long)]
         totp: bool,
     },
 
-    /// List entries in the vault
+    /// Lista as credenciais
     List {
-        /// Filter by search query
+        /// Filtra por texto
         #[arg(short, long)]
         search: Option<String>,
 
-        /// Filter by category (login, email, card, apikey, note, other)
+        /// Filtra por categoria (login, email, card, apikey, note, other)
         #[arg(short, long)]
         category: Option<String>,
 
-        /// Filter by tag
+        /// Filtra por tag
         #[arg(short, long)]
         tag: Option<String>,
 
-        /// Show only favorite entries
+        /// Mostra só os favoritos
         #[arg(short, long)]
         favorites: bool,
     },
 
-    /// Edit an existing entry
+    /// Edita uma credencial
     Edit(EditArgs),
 
-    /// Delete an entry
+    /// Exclui uma credencial
     Delete {
-        /// Entry title, partial title, or UUID
+        /// Título, parte do título ou ID
         query: String,
 
-        /// Skip confirmation prompt
+        /// Não pede confirmação
         #[arg(short, long)]
         yes: bool,
     },
 
-    /// Show or copy the live 2FA TOTP code for an entry
+    /// Mostra ou copia o código 2FA de uma credencial
     Totp {
-        /// Entry title, partial title, or UUID
+        /// Título, parte do título ou ID
         query: String,
 
-        /// Copy the generated TOTP code to clipboard
+        /// Copia o código (limpa em 20 s)
         #[arg(short, long)]
         copy: bool,
     },
 
-    /// Generate a cryptographically secure password
+    /// Gera uma senha
     Gen {
-        /// Password length
+        /// Comprimento da senha
         #[arg(short, long, default_value_t = 20)]
         length: usize,
 
-        /// Exclude symbols
+        /// Sem símbolos
         #[arg(long)]
         no_symbols: bool,
 
-        /// Exclude digits
+        /// Sem números
         #[arg(long)]
         no_digits: bool,
 
-        /// Exclude uppercase letters
+        /// Sem maiúsculas
         #[arg(long)]
         no_upper: bool,
 
-        /// Exclude ambiguous characters (I, l, 1, O, 0)
+        /// Sem caracteres ambíguos (I, l, 1, O, 0)
         #[arg(long)]
         exclude_ambiguous: bool,
 
-        /// Copy generated password to clipboard
+        /// Copia a senha gerada (limpa em 20 s)
         #[arg(short, long)]
         copy: bool,
     },
 
-    /// Manage vault-level two-factor authentication (TOTP & Keyfile)
+    /// Gerencia o 2FA do cofre e o arquivo-chave
     #[command(name = "2fa")]
     TwoFa {
         #[command(subcommand)]
         action: TwoFaAction,
     },
 
-    /// Change the vault master password and/or keyfile
+    /// Troca a senha mestra ou o arquivo-chave
     Passwd {
-        /// Bind a new keyfile (generates one if the file doesn't exist)
+        /// Usa um novo arquivo-chave (gera um se não existir)
         #[arg(long, value_name = "FILE")]
         new_keyfile: Option<PathBuf>,
 
-        /// Remove keyfile requirement (password-only encryption)
+        /// Deixa de pedir o arquivo-chave
         #[arg(long)]
         remove_keyfile: bool,
     },
 
-    /// Export decrypted vault entries to JSON (use with caution!)
+    /// Exporta as credenciais para JSON, sem criptografia
     Export {
-        /// Output JSON file path
+        /// Caminho do arquivo JSON
         output: PathBuf,
     },
 }
 
 #[derive(Subcommand, Debug)]
 pub enum TwoFaAction {
-    /// Enable TOTP 2FA on the vault itself (displays QR code and recovery codes)
+    /// Liga o 2FA do cofre (mostra o QR code e os códigos de recuperação)
     Enable,
-    /// Disable vault-level TOTP 2FA
+    /// Desliga o 2FA do cofre
     Disable,
-    /// Show current vault 2FA & keyfile status
+    /// Mostra a situação do 2FA e do arquivo-chave
     Status,
-    /// Generate a standalone 256-bit cryptographic keyfile
+    /// Gera um arquivo-chave avulso de 256 bits
     Keygen {
-        /// Destination path for the new keyfile
+        /// Caminho do novo arquivo-chave
         output: PathBuf,
     },
 }
@@ -302,7 +302,7 @@ pub fn run_cli(cli: Cli) -> Result<(), VaultError> {
             println!("{}  ({:.0} bits - {})", *pw, bits, strength_label(bits));
             if copy {
                 copy_with_auto_clear(&pw, 20)?;
-                println!("Copied to clipboard (auto-clears in 20s).");
+                println!("Senha copiada. Limpa em 20 s.");
             }
             Ok(())
         }
@@ -331,25 +331,31 @@ fn cmd_init(
         ));
     }
 
-    println!("Initializing new Byte Vault at {}", vault_path.display());
-    let pw1 = prompt_secret("Master password: ")?;
+    println!("Criando cofre em {}", vault_path.display());
+    println!(
+        "Se você esquecer a senha mestra, ninguém consegue abrir o cofre.\n\
+         Para ter um backup, copie o arquivo .bvlt para outro lugar."
+    );
+    let pw1 = prompt_secret("Senha mestra: ")?;
     if pw1.is_empty() {
-        return Err(VaultError::Crypto("master password cannot be empty".into()));
+        return Err(VaultError::InvalidInput(
+            "A senha mestra não pode estar vazia.".into(),
+        ));
     }
-    let pw2 = prompt_secret("Confirm master password: ")?;
+    let pw2 = prompt_secret("Confirmar senha mestra: ")?;
     if *pw1 != *pw2 {
-        return Err(VaultError::Crypto("passwords do not match".into()));
+        return Err(VaultError::InvalidInput("As senhas não conferem.".into()));
     }
 
     let keyfile_bytes = if let Some(ref kf_path) = keyfile_path {
         if kf_path.exists() {
-            println!("Using existing keyfile at {}", kf_path.display());
+            println!("Usando o arquivo-chave em {}", kf_path.display());
             Some(Zeroizing::new(fs::read(kf_path)?))
         } else {
             let bytes = generate_keyfile_bytes();
             write_secure_file(kf_path, bytes.as_ref())?;
             println!(
-                "Generated 256-bit keyfile at {} (chmod 0600). Keep a backup!",
+                "Arquivo-chave gerado em {}. Sem ele o cofre não abre: guarde uma cópia.",
                 kf_path.display()
             );
             Some(Zeroizing::new(bytes.to_vec()))
@@ -369,7 +375,7 @@ fn cmd_init(
         setup_vault_2fa(&mut session)?;
     }
 
-    println!("Vault created successfully at {}", vault_path.display());
+    println!("Cofre criado em {}", vault_path.display());
     Ok(())
 }
 
@@ -382,19 +388,19 @@ fn cmd_add(
 
     let title = match args.title {
         Some(t) => t,
-        None => prompt_line("Title (e.g. GitHub): ")?,
+        None => prompt_line("Título (ex: GitHub): ")?,
     };
     if title.trim().is_empty() {
-        return Err(VaultError::InvalidHeader("title cannot be empty".into()));
+        return Err(VaultError::InvalidInput("O título é obrigatório.".into()));
     }
 
     let email = match args.email {
         Some(e) => non_empty(e),
-        None => non_empty(prompt_line("Email (optional): ")?),
+        None => non_empty(prompt_line("E-mail (opcional): ")?),
     };
     let username = match args.username {
         Some(u) => non_empty(u),
-        None => non_empty(prompt_line("Username (optional): ")?),
+        None => non_empty(prompt_line("Usuário (opcional): ")?),
     };
 
     let password = if args.generate {
@@ -402,18 +408,18 @@ fn cmd_add(
             length: args.length,
             ..Default::default()
         });
-        println!("Generated strong password ({} chars).", pw.len());
+        println!("Senha gerada ({} caracteres).", pw.len());
         (*pw).clone()
     } else if let Some(p) = args.password {
         p
     } else {
-        let p = prompt_secret("Password (leave empty to auto-generate): ")?;
+        let p = prompt_secret("Senha (deixe vazio para gerar): ")?;
         if p.is_empty() {
             let gen = generate_password(PasswordOptions {
                 length: args.length,
                 ..Default::default()
             });
-            println!("Generated strong password ({} chars).", gen.len());
+            println!("Senha gerada ({} caracteres).", gen.len());
             (*gen).clone()
         } else {
             (*p).clone()
@@ -422,11 +428,11 @@ fn cmd_add(
 
     let url = match args.url {
         Some(u) => non_empty(u),
-        None => non_empty(prompt_line("URL (optional): ")?),
+        None => non_empty(prompt_line("URL (opcional): ")?),
     };
     let totp_input = match args.totp {
         Some(t) => non_empty(t),
-        None => non_empty(prompt_line("TOTP secret or otpauth:// URI (optional): ")?),
+        None => non_empty(prompt_line("Segredo 2FA ou link otpauth:// (opcional): ")?),
     };
     let totp = match totp_input {
         Some(raw) => Some(TotpConfig::parse(&raw)?),
@@ -453,7 +459,7 @@ fn cmd_add(
     session.data.entries.push(entry);
     session.save()?;
 
-    println!("Added entry '{}' ({id}).", entry_title);
+    println!("Credencial \"{}\" adicionada ({id}).", entry_title);
     Ok(())
 }
 
@@ -468,44 +474,44 @@ fn cmd_get(
     let session = unlock_cli(vault_path, keyfile_path)?;
     let entry = session.find_entry(query)?;
 
-    println!("Title:    {}", entry.title);
-    println!("ID:       {}", entry.id);
-    println!("Category: {}", entry.category);
+    println!("Título:     {}", entry.title);
+    println!("ID:         {}", entry.id);
+    println!("Categoria:  {}", entry.category.label());
     if let Some(ref email) = entry.email {
-        println!("Email:    {email}");
+        println!("E-mail:     {email}");
     }
     if let Some(ref user) = entry.username {
-        println!("Username: {user}");
+        println!("Usuário:    {user}");
     }
     if show_password {
-        println!("Password: {}", entry.password);
+        println!("Senha:      {}", entry.password);
     } else {
-        println!("Password: •••••••• (use --show-password or --copy)");
+        println!("Senha:      •••••••• (use --show-password ou --copy)");
     }
     if let Some(ref url) = entry.url {
-        println!("URL:      {url}");
+        println!("URL:        {url}");
     }
     if let Some(ref totp) = entry.totp {
         let (code, rem) = totp.current_code()?;
-        println!("TOTP 2FA: {code}  (expires in {rem}s)");
+        println!("Código 2FA: {}  ({rem}s)", format_code(&code));
     }
     if !entry.tags.is_empty() {
-        println!("Tags:     {}", entry.tags.join(", "));
+        println!("Tags:       {}", entry.tags.join(", "));
     }
     if let Some(ref notes) = entry.notes {
-        println!("Notes:    {notes}");
+        println!("Notas:      {notes}");
     }
 
     if copy_totp {
         let totp = entry.totp.as_ref().ok_or_else(|| {
-            VaultError::InvalidTotpUri("this entry has no TOTP configured".into())
+            VaultError::InvalidInput("Esta credencial não tem código 2FA.".into())
         })?;
-        let (code, rem) = totp.current_code()?;
+        let (code, _) = totp.current_code()?;
         copy_with_auto_clear(&code, 20)?;
-        println!("Copied TOTP code ({code}, {rem}s left) to clipboard (auto-clears in 20s).");
+        println!("Código 2FA copiado. Limpa em 20 s.");
     } else if copy {
         copy_with_auto_clear(&entry.password, 20)?;
-        println!("Copied password to clipboard (auto-clears in 20s).");
+        println!("Senha copiada. Limpa em 20 s.");
     }
 
     Ok(())
@@ -534,24 +540,24 @@ fn cmd_list(
         .collect();
 
     if entries.is_empty() {
-        println!("No matching entries found.");
+        println!("Nenhuma credencial encontrada.");
         return Ok(());
     }
 
     println!(
         "{:<2} {:<24} {:<10} {:<26} {:<5}",
-        "", "TITLE", "CATEGORY", "ACCOUNT", "2FA"
+        "", "TÍTULO", "CATEGORIA", "CONTA", "2FA"
     );
     println!("{}", "-".repeat(72));
     for e in entries {
         let fav = if e.favorite { "★" } else { " " };
         let account = e.email.as_deref().or(e.username.as_deref()).unwrap_or("-");
-        let has_2fa = if e.totp.is_some() { "Yes" } else { "-" };
+        let has_2fa = if e.totp.is_some() { "sim" } else { "-" };
         println!(
             "{:<2} {:<24} {:<10} {:<26} {:<5}",
             fav,
             truncate(&e.title, 23),
-            e.category.to_string(),
+            e.category.label(),
             truncate(account, 25),
             has_2fa
         );
@@ -582,7 +588,7 @@ fn cmd_edit(
             ..Default::default()
         });
         entry.update_password((*pw).clone());
-        println!("Generated and updated password.");
+        println!("Senha gerada e atualizada.");
     } else if let Some(p) = args.password {
         entry.update_password(p);
     }
@@ -606,7 +612,7 @@ fn cmd_edit(
 
     let title = entry.title.clone();
     session.save()?;
-    println!("Updated entry '{title}'.");
+    println!("Credencial \"{title}\" atualizada.");
     Ok(())
 }
 
@@ -622,15 +628,18 @@ fn cmd_delete(
     let title = entry.title.clone();
 
     if !yes {
-        let ans = prompt_line(&format!("Delete '{title}' ({id})? [y/N]: "))?;
-        if !ans.eq_ignore_ascii_case("y") && !ans.eq_ignore_ascii_case("yes") {
+        let ans = prompt_line(&format!(
+            "Excluir \"{title}\" ({id})? A senha, o código 2FA e o histórico serão apagados. \
+             Não dá para desfazer. [s/N]: "
+        ))?;
+        if !is_yes(&ans) {
             return Err(VaultError::Cancelled);
         }
     }
 
     session.data.entries.retain(|e| e.id != id);
     session.save()?;
-    println!("Deleted '{title}'.");
+    println!("Credencial \"{title}\" excluída.");
     Ok(())
 }
 
@@ -643,13 +652,13 @@ fn cmd_totp(
     let session = unlock_cli(vault_path, keyfile_path)?;
     let entry = session.find_entry(query)?;
     let totp = entry.totp.as_ref().ok_or_else(|| {
-        VaultError::InvalidTotpUri(format!("entry '{}' has no TOTP secret", entry.title))
+        VaultError::InvalidInput(format!("\"{}\" não tem código 2FA.", entry.title))
     })?;
     let (code, rem) = totp.current_code()?;
-    println!("{}: {}  ({}s remaining)", entry.title, code, rem);
+    println!("{}: {}  ({}s)", entry.title, format_code(&code), rem);
     if copy {
         copy_with_auto_clear(&code, 20)?;
-        println!("Copied to clipboard (auto-clears in 20s).");
+        println!("Código 2FA copiado. Limpa em 20 s.");
     }
     Ok(())
 }
@@ -667,28 +676,35 @@ fn cmd_twofa(
             let bytes = generate_keyfile_bytes();
             write_secure_file(&output, bytes.as_ref())?;
             println!(
-                "Generated 256-bit keyfile at {} (chmod 0600).",
+                "Arquivo-chave gerado em {}. Guarde uma cópia.",
                 output.display()
             );
             Ok(())
         }
         TwoFaAction::Status => {
             let header = VaultSession::peek_header(vault_path)?;
-            println!("Vault:            {}", vault_path.display());
-            println!("Keyfile required: {}", header.requires_keyfile);
+            println!("Cofre:         {}", vault_path.display());
             println!(
-                "Argon2id params:  m={} KiB, t={}, p={}",
+                "Arquivo-chave: {}",
+                if header.requires_keyfile {
+                    "obrigatório"
+                } else {
+                    "não usa"
+                }
+            );
+            println!(
+                "Argon2id:      m={} KiB, t={}, p={}",
                 header.kdf.m_cost, header.kdf.t_cost, header.kdf.p_cost
             );
             let session = unlock_cli(vault_path, keyfile_path)?;
             if let Some(ref two_fa) = session.data.vault_2fa {
-                println!("Vault TOTP 2FA:   Enabled");
+                println!("2FA do cofre:  ligado");
                 println!(
-                    "Recovery codes:   {} remaining",
+                    "Códigos de recuperação restantes: {}",
                     two_fa.recovery_hashes.len()
                 );
             } else {
-                println!("Vault TOTP 2FA:   Disabled");
+                println!("2FA do cofre:  desligado");
             }
             Ok(())
         }
@@ -698,9 +714,20 @@ fn cmd_twofa(
         }
         TwoFaAction::Disable => {
             let mut session = unlock_cli(vault_path, keyfile_path)?;
+            if session.data.vault_2fa.is_none() {
+                println!("O 2FA do cofre já está desligado.");
+                return Ok(());
+            }
+            // unlock_cli has just checked a current code; only the confirmation is missing.
+            let ans = prompt_line(
+                "Desligar o 2FA do cofre? Os códigos de recuperação deixam de valer. [s/N]: ",
+            )?;
+            if !is_yes(&ans) {
+                return Err(VaultError::Cancelled);
+            }
             session.data.vault_2fa = None;
             session.save()?;
-            println!("Vault-level TOTP 2FA disabled.");
+            println!("2FA do cofre desligado.");
             Ok(())
         }
     }
@@ -715,12 +742,12 @@ fn setup_vault_2fa(session: &mut VaultSession) -> Result<(), VaultError> {
     let uri = cfg.to_otpauth_uri("MasterVault");
     let qr = render_qr_ascii(&uri)?;
 
-    println!("\nScan this QR code with your authenticator app (or enter the secret manually):\n");
+    println!("\nEscaneie este QR code no seu autenticador (ou digite o segredo):\n");
     println!("{qr}");
-    println!("Secret: {secret}");
-    println!("URI:    {uri}\n");
+    println!("Segredo: {secret}");
+    println!("Link:    {uri}\n");
 
-    let code = prompt_line("Enter the 6-digit code from your authenticator app to confirm: ")?;
+    let code = prompt_line("Código de 6 dígitos do autenticador para confirmar: ")?;
     if !cfg.verify_code(&code, 1)? {
         return Err(VaultError::TotpInvalid);
     }
@@ -737,7 +764,7 @@ fn setup_vault_2fa(session: &mut VaultSession) -> Result<(), VaultError> {
     });
     session.save()?;
 
-    println!("\nVault 2FA enabled! Save these one-time recovery codes in a safe place:");
+    println!("\n2FA do cofre ligado. Guarde estes códigos de recuperação (cada um vale uma vez):");
     for rc in &recovery_codes {
         println!("  {rc}");
     }
@@ -753,13 +780,15 @@ fn cmd_passwd(
 ) -> Result<(), VaultError> {
     let mut session = unlock_cli(vault_path, keyfile_path)?;
 
-    let new_pw1 = prompt_secret("New master password: ")?;
+    let new_pw1 = prompt_secret("Nova senha mestra: ")?;
     if new_pw1.is_empty() {
-        return Err(VaultError::Crypto("master password cannot be empty".into()));
+        return Err(VaultError::InvalidInput(
+            "A senha mestra não pode estar vazia.".into(),
+        ));
     }
-    let new_pw2 = prompt_secret("Confirm new master password: ")?;
+    let new_pw2 = prompt_secret("Confirmar nova senha mestra: ")?;
     if *new_pw1 != *new_pw2 {
-        return Err(VaultError::Crypto("passwords do not match".into()));
+        return Err(VaultError::InvalidInput("As senhas não conferem.".into()));
     }
 
     let new_kf_bytes = if remove_keyfile {
@@ -770,7 +799,7 @@ fn cmd_passwd(
         } else {
             let bytes = generate_keyfile_bytes();
             write_secure_file(kf_path, bytes.as_ref())?;
-            println!("Generated new keyfile at {}", kf_path.display());
+            println!("Arquivo-chave gerado em {}", kf_path.display());
             Some(Zeroizing::new(bytes.to_vec()))
         }
     } else if session.header.requires_keyfile {
@@ -784,7 +813,7 @@ fn cmd_passwd(
         new_pw1.as_bytes(),
         new_kf_bytes.as_deref().map(|v| v.as_slice()),
     )?;
-    println!("Master credentials updated and vault re-encrypted.");
+    println!("Senha mestra trocada. O cofre foi criptografado de novo.");
     Ok(())
 }
 
@@ -794,7 +823,7 @@ fn cmd_export(
     output: &Path,
 ) -> Result<(), VaultError> {
     let ans = prompt_line(
-        "WARNING: Export writes PLAINTEXT secrets to disk. Type 'EXPORT' to continue: ",
+        "O arquivo exportado guarda suas senhas sem criptografia. Digite EXPORT para continuar: ",
     )?;
     if ans.trim() != "EXPORT" {
         return Err(VaultError::Cancelled);
@@ -802,10 +831,7 @@ fn cmd_export(
     let session = unlock_cli(vault_path, keyfile_path)?;
     let json = Zeroizing::new(serde_json::to_vec_pretty(&session.data)?);
     write_secure_file(output, &json)?;
-    println!(
-        "Exported decrypted vault to {} (chmod 0600).",
-        output.display()
-    );
+    println!("Cofre exportado, sem criptografia, em {}", output.display());
     Ok(())
 }
 
@@ -815,13 +841,13 @@ fn unlock_cli(vault_path: &Path, keyfile_path: Option<&Path>) -> Result<VaultSes
         let kf_path = match keyfile_path {
             Some(p) => p.to_path_buf(),
             None => {
-                let entered = prompt_line("Keyfile path required: ")?;
+                let entered = prompt_line("Caminho do arquivo-chave: ")?;
                 PathBuf::from(entered.trim())
             }
         };
         if !kf_path.exists() {
             return Err(VaultError::KeyfileInvalid(format!(
-                "file not found: {}",
+                "arquivo não encontrado: {}",
                 kf_path.display()
             )));
         }
@@ -830,12 +856,12 @@ fn unlock_cli(vault_path: &Path, keyfile_path: Option<&Path>) -> Result<VaultSes
         None
     };
 
-    let pw = prompt_secret("Master password: ")?;
+    let pw = prompt_secret("Senha mestra: ")?;
     VaultSession::open_with_2fa(
         vault_path.to_path_buf(),
         pw.as_bytes(),
         kf_bytes.as_deref().map(|v| v.as_slice()),
-        || prompt_line("Vault 2FA code (or recovery code): "),
+        || prompt_line("Código 2FA (ou de recuperação): "),
     )
 }
 
@@ -853,6 +879,12 @@ fn prompt_line(prompt: &str) -> Result<String, VaultError> {
     let mut line = String::new();
     stdin.lock().read_line(&mut line)?;
     Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string())
+}
+
+fn is_yes(answer: &str) -> bool {
+    ["s", "sim", "y", "yes"]
+        .iter()
+        .any(|a| answer.trim().eq_ignore_ascii_case(a))
 }
 
 fn non_empty(s: String) -> Option<String> {

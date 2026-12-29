@@ -115,13 +115,13 @@ pub fn estimate_entropy_bits(password: &str) -> f64 {
 /// Returns a human-readable strength label based on estimated entropy.
 pub fn strength_label(entropy_bits: f64) -> &'static str {
     if entropy_bits < 40.0 {
-        "Weak"
+        "Fraca"
     } else if entropy_bits < 60.0 {
-        "Fair"
+        "Razoável"
     } else if entropy_bits < 80.0 {
-        "Strong"
+        "Forte"
     } else {
-        "Very Strong"
+        "Excelente"
     }
 }
 

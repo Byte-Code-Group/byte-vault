@@ -7,7 +7,7 @@ use byte_vault::password_gen::{
     estimate_entropy_bits, generate_password, generate_recovery_codes, PasswordOptions,
 };
 use byte_vault::totp::{TotpAlgorithm, TotpConfig};
-use byte_vault::vault::{VaultEntry, VaultSession, VaultTotpSettings};
+use byte_vault::vault::{Category, VaultEntry, VaultSession, VaultTotpSettings};
 use tempfile::tempdir;
 
 fn fast_kdf() -> KdfParams {
@@ -178,6 +178,53 @@ fn vault_session_crud_2fa_and_recovery_code() {
         VaultSession::open_with_2fa(vault_path, b"my-master-pw", None, || Ok(rc)),
         Err(VaultError::TotpInvalid)
     ));
+}
+
+#[test]
+fn disabling_vault_2fa_requires_a_valid_code() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("test.bvlt");
+    let mut session = VaultSession::create(path.clone(), b"pw", None, fast_kdf()).unwrap();
+    let config = TotpConfig::from_secret("JBSWY3DPEHPK3PXP").unwrap();
+    let recovery = generate_recovery_codes(1);
+    let settings = VaultTotpSettings {
+        config: config.clone(),
+        recovery_hashes: vec![hash_recovery_code(&recovery[0])],
+    };
+
+    session.data.vault_2fa = Some(settings.clone());
+    session.save().unwrap();
+    for wrong in ["", "12345", "ABCD-EFGH-IJKL"] {
+        assert!(matches!(
+            session.disable_2fa(wrong),
+            Err(VaultError::TotpInvalid)
+        ));
+        assert!(session.data.vault_2fa.is_some());
+    }
+
+    session.disable_2fa(&recovery[0]).unwrap();
+    assert!(session.data.vault_2fa.is_none());
+
+    // The last recovery code, spent to open the vault, still turns 2FA off in that session.
+    session.data.vault_2fa = Some(settings.clone());
+    session.save().unwrap();
+    let mut session =
+        VaultSession::open_with_2fa(path.clone(), b"pw", None, || Ok(recovery[0].clone())).unwrap();
+    session.disable_2fa(&recovery[0]).unwrap();
+
+    session.data.vault_2fa = Some(settings);
+    let (code, _) = config.current_code().unwrap();
+    session.disable_2fa(&code).unwrap();
+
+    // Persisted: opening no longer asks for a code.
+    VaultSession::open_with_2fa(path, b"pw", None, || Err(VaultError::TotpRequired)).unwrap();
+}
+
+#[test]
+fn category_identifier_roundtrips() {
+    for c in Category::all() {
+        assert_eq!(c.to_string().parse::<Category>().unwrap(), *c);
+    }
 }
 
 #[test]

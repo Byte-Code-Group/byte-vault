@@ -25,6 +25,8 @@ uuid = { version = "1.10", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 zeroize = "1.8"
 qrcode = "0.14"
+ureq = { version = "3.5.2", features = ["json"] }
+open = "5"
 
 [profile.release]
 codegen-units = 1

@@ -14,22 +14,62 @@ let state = {
 };
 
 const $ = (id) => document.getElementById(id);
-const ico = (name) => `<svg class="ico"><use href="#i-${name}"/></svg>`;
+const ico = (name) => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Shows a spinner on the button and blocks double-clicks while fn runs.
-async function busy(btn, fn) {
-  if (!btn || btn.classList.contains("loading")) return;
-  btn.classList.add("loading");
+// With a label, the button says what it is doing instead of only spinning.
+async function busy(btn, fn, label) {
+  if (!btn || btn.disabled) return;
+  const html = btn.innerHTML;
+  btn.classList.add(label ? "busy" : "loading");
+  if (label) btn.innerHTML = `<span class="spinner"></span>${label}`;
   btn.disabled = true;
   try {
     return await fn();
   } finally {
-    btn.classList.remove("loading");
+    btn.classList.remove("loading", "busy");
+    if (label) btn.innerHTML = html;
     btn.disabled = false;
   }
 }
+
+async function copy(btn, secret, msg) {
+  try {
+    await invoke("copy_secret", { secret, clearAfterSecs: 20 });
+  } catch (err) {
+    showToast(String(err));
+    return;
+  }
+  flashCopied(btn);
+  showToast(`${msg}. Limpa em 20 s.`);
+}
+
+function showError(id, msg, input) {
+  $(id).innerHTML = `${ico("alert")}<span>${escapeHtml(msg)}</span>`;
+  $(id).classList.remove("hidden");
+  input?.setAttribute("aria-invalid", "true");
+}
+
+function clearError(id) {
+  $(id).classList.add("hidden");
+  $(id).closest("form, .modal-body")?.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+}
+
+function setPwVisible(id, visible) {
+  const btn = document.querySelector(`.toggle-pw[data-target="${id}"]`);
+  $(id).type = visible ? "text" : "password";
+  btn.innerHTML = ico(visible ? "eye-off" : "eye");
+  btn.setAttribute("aria-label", visible ? "Ocultar senha" : "Mostrar senha");
+}
+
+const categoryLabel = (value) =>
+  [...$("ef-category").options].find((o) => o.value === value)?.text ?? value;
+
+const formatCode = (c) => (c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c);
+// Read digit by digit: "4 8 2, 9 1 3".
+const spokenCode = (c) => formatCode(c).split(" ").map((g) => [...g].join(" ")).join(", ");
 
 function flashCopied(btn) {
   if (!btn || btn.classList.contains("copied")) return;
@@ -75,15 +115,21 @@ function showToast(msg) {
   state.toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
 }
 
-// Plays the exit animation before hiding the modal.
+// showModal() traps focus; the toast moves along because everything outside the dialog is inert.
+function openModal(id) {
+  const el = $(id);
+  if (el.open) return;
+  el.dataset.opener = document.activeElement?.id ?? "";
+  el.append($("toast"));
+  el.showModal();
+}
+
+// Plays the exit animation before closing the modal.
 function closeModal(id) {
   const el = $(id);
-  if (el.classList.contains("hidden") || el.classList.contains("closing")) return;
+  if (!el.open || el.classList.contains("closing")) return;
   el.classList.add("closing");
-  setTimeout(() => {
-    el.classList.add("hidden");
-    el.classList.remove("closing");
-  }, 180);
+  setTimeout(() => el.close(), 180);
 }
 
 // Restarts a CSS entrance animation on an element that stays mounted.
@@ -98,15 +144,19 @@ function enhanceSelect(sel) {
   const wrap = document.createElement("div");
   wrap.className = "select";
   wrap.innerHTML = `
-    <button type="button" class="select-trigger"><span class="select-label"></span><svg class="ico select-chevron"><use href="#i-chevron"/></svg></button>
+    <button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="${sel.id}-label ${sel.id}-value"><span id="${sel.id}-value" class="select-label"></span><svg class="ico select-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
     <div class="select-menu" role="listbox">${[...sel.options]
       .map((o) => `<button type="button" class="select-option" role="option" data-value="${escapeHtml(o.value)}">${o.dataset.icon ? ico(o.dataset.icon) : ""}${escapeHtml(o.text)}</button>`)
       .join("")}</div>`;
   sel.after(wrap);
   sel.hidden = true;
   const trigger = wrap.querySelector(".select-trigger");
-  const close = () => wrap.classList.remove("open");
-  trigger.addEventListener("click", () => wrap.classList.toggle("open"));
+  const setOpen = (open) => {
+    wrap.classList.toggle("open", open);
+    trigger.setAttribute("aria-expanded", open);
+  };
+  const close = () => setOpen(false);
+  trigger.addEventListener("click", () => setOpen(!wrap.classList.contains("open")));
   wrap.querySelectorAll(".select-option").forEach((opt) =>
     opt.addEventListener("click", () => {
       sel.value = opt.dataset.value;
@@ -117,7 +167,21 @@ function enhanceSelect(sel) {
     })
   );
   document.addEventListener("click", (e) => !wrap.contains(e.target) && close());
-  wrap.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), close()));
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setOpen(true);
+      const opts = [...wrap.querySelectorAll(".select-option")];
+      const i = opts.indexOf(document.activeElement);
+      const from = i < 0 ? sel.selectedIndex - (e.key === "ArrowDown" ? 1 : -1) : i;
+      opts[(from + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length].focus();
+      return;
+    }
+    if (e.key !== "Escape" || !wrap.classList.contains("open")) return;
+    e.preventDefault(); // close only the list, not the dialog around it
+    close();
+    trigger.focus();
+  });
   syncSelect(sel);
 }
 
@@ -125,7 +189,10 @@ function syncSelect(sel) {
   const wrap = sel.nextElementSibling;
   const o = sel.selectedOptions[0];
   wrap.querySelector(".select-label").innerHTML = o ? `${o.dataset.icon ? ico(o.dataset.icon) : ""}${escapeHtml(o.text)}` : "";
-  wrap.querySelectorAll(".select-option").forEach((b) => b.classList.toggle("selected", b.dataset.value === sel.value));
+  wrap.querySelectorAll(".select-option").forEach((b) => {
+    b.classList.toggle("selected", b.dataset.value === sel.value);
+    b.setAttribute("aria-selected", b.dataset.value === sel.value);
+  });
 }
 
 function escapeHtml(str) {
@@ -159,11 +226,15 @@ async function refreshAuthScreen() {
     return;
   }
 
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   $("app-view").classList.add("hidden");
   $("app-view").classList.remove("leaving");
   $("auth-view").classList.remove("hidden");
-  $("create-error").classList.add("hidden");
-  $("unlock-error").classList.add("hidden");
+  clearError("create-error");
+  clearError("unlock-error");
+  setPwVisible("create-pw", false);
+  setPwVisible("unlock-pw", false);
+  $("create-strength").textContent = "";
 
   if (!st.exists) {
     $("create-form").classList.remove("hidden");
@@ -179,6 +250,7 @@ async function refreshAuthScreen() {
       $("unlock-kf-group").classList.add("hidden");
     }
   }
+  $(st.exists ? "unlock-pw" : "create-pw").focus();
 }
 
 async function loadDashboard() {
@@ -192,10 +264,10 @@ async function loadDashboard() {
   $("sidebar-count").textContent = `${entries.length} ${entries.length === 1 ? "credencial" : "credenciais"}`;
   const pill = $("badge-2fa");
   if (st.vault2faEnabled) {
-    pill.textContent = "ON";
+    pill.textContent = "ligado";
     pill.className = "pill on";
   } else {
-    pill.textContent = "OFF";
+    pill.textContent = "desligado";
     pill.className = "pill off";
   }
 
@@ -229,7 +301,7 @@ function renderList(animate = false) {
   const container = $("entry-list");
   const list = getFilteredEntries();
   if (list.length === 0) {
-    container.innerHTML = `<div class="muted" style="padding:20px;text-align:center;font-size:13px;">Nenhuma credencial encontrada.</div>`;
+    container.innerHTML = `<div class="muted" style="padding:20px;text-align:center;font-size:13px;">${state.entries.length ? "Nenhuma credencial encontrada." : "Nenhuma credencial ainda. Crie a primeira."}</div>`;
     return;
   }
 
@@ -237,8 +309,8 @@ function renderList(animate = false) {
   container.innerHTML = list
     .map((e, i) => {
       const initial = escapeHtml((e.title[0] || "?").toUpperCase());
-      const sub = escapeHtml(e.email || e.username || e.url || e.category);
-      const fav = e.favorite ? `<span class="fav-ico">${ico("star")}</span>` : "";
+      const sub = escapeHtml(e.email || e.username || e.url || categoryLabel(e.category));
+      const fav = e.favorite ? `<span class="fav-ico">${ico("star")}<span class="sr-only">Favorito: </span></span>` : "";
       const twofa = e.hasTotp ? `<span class="badge-2fa">2FA</span>` : "";
       const active = e.id === state.selectedId ? "active" : "";
       return `
@@ -270,17 +342,17 @@ function updateLiveTotp() {
   const live = state.entries.find((e) => e.id === state.selectedId)?.totpLive;
   const codeEl = $("live-totp-code");
   if (!live || !codeEl) return renderDetail();
-  const c = live.code;
-  const formatted = c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
+  const formatted = formatCode(live.code);
   if (codeEl.textContent !== formatted) {
     codeEl.textContent = formatted;
+    $("live-totp-spoken").textContent = spokenCode(live.code);
     replayAnim(codeEl);
     codeEl.classList.add("tick");
   }
   const ring = $("live-totp-ring");
   const circ = 2 * Math.PI * 16;
   ring.style.strokeDashoffset = circ * (1 - live.remaining / (live.period || 30));
-  ring.classList.toggle("low", live.remaining <= 5);
+  ring.closest(".totp-card").classList.toggle("low", live.remaining <= 5);
   $("live-totp-rem").textContent = `${live.remaining}s`;
 }
 
@@ -288,6 +360,7 @@ function renderDetail() {
   const entry = state.entries.find((e) => e.id === state.selectedId);
   if (!entry) {
     state.renderedId = null;
+    $("detail-empty-title").textContent = state.entries.length ? "Selecione uma credencial" : "Seu cofre está vazio";
     $("detail-empty").classList.remove("hidden");
     $("detail-card").classList.add("hidden");
     return;
@@ -299,30 +372,32 @@ function renderDetail() {
   state.renderedId = entry.id;
 
   const initial = escapeHtml((entry.title[0] || "?").toUpperCase());
-  const pwDisplay = state.showPassword ? escapeHtml(entry.password) : "••••••••••••";
+  const pwDisplay = state.showPassword
+    ? escapeHtml(entry.password)
+    : `<span aria-hidden="true">••••••••••••</span><span class="sr-only">oculta</span>`;
 
   let totpHtml = "";
   if (entry.totpLive) {
     const c = entry.totpLive.code;
-    const formatted = c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
     const rem = entry.totpLive.remaining;
     const period = entry.totpLive.period || 30;
     const r = 16;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - rem / period);
     totpHtml = `
-      <div class="totp-card">
+      <div class="totp-card ${rem <= 5 ? "low" : ""}">
         <div>
-          <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px;">${ico("shield")}Código 2FA (TOTP)</div>
-          <div class="totp-code selectable" id="live-totp-code">${escapeHtml(formatted)}</div>
+          <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px;">Código 2FA</div>
+          <div class="totp-code selectable" id="live-totp-code" aria-hidden="true">${escapeHtml(formatCode(c))}</div>
+          <span id="live-totp-spoken" class="sr-only">${spokenCode(c)}</span>
         </div>
         <div class="totp-ring-wrap">
-          <svg class="totp-ring" viewBox="0 0 40 40">
+          <svg class="totp-ring" aria-hidden="true" viewBox="0 0 40 40">
             <circle class="bg" cx="20" cy="20" r="${r}"></circle>
             <circle id="live-totp-ring" class="fg" cx="20" cy="20" r="${r}" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"></circle>
           </svg>
           <span id="live-totp-rem" class="num muted" style="min-width:28px;">${rem}s</span>
-          <button id="btn-entry-qr" class="btn-ghost btn-sm" type="button">${ico("qr")}QR Code</button>
+          <button id="btn-entry-qr" class="btn-ghost btn-sm" type="button">${ico("qr")}QR code</button>
           <button id="btn-copy-totp" class="btn-primary btn-sm" type="button">Copiar 2FA</button>
         </div>
       </div>`;
@@ -334,7 +409,7 @@ function renderDetail() {
       <div class="info-row">
         <span class="info-label">E-mail</span>
         <span class="info-val selectable">${escapeHtml(entry.email)}</span>
-        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.email)}" data-label="E-mail" type="button">Copiar</button>
+        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.email)}" data-msg="E-mail copiado" aria-label="Copiar e-mail" type="button">Copiar</button>
       </div>`);
   }
   if (entry.username) {
@@ -342,23 +417,25 @@ function renderDetail() {
       <div class="info-row">
         <span class="info-label">Usuário</span>
         <span class="info-val selectable">${escapeHtml(entry.username)}</span>
-        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.username)}" data-label="Usuário" type="button">Copiar</button>
+        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.username)}" data-msg="Usuário copiado" aria-label="Copiar usuário" type="button">Copiar</button>
       </div>`);
   }
-  rows.push(`
-    <div class="info-row">
-      <span class="info-label">Senha</span>
-      <span class="info-val mono selectable">${pwDisplay}</span>
-      <span class="muted" style="font-size:11.5px;">${Math.round(entry.entropyBits)} bits · ${escapeHtml(entry.strength)}</span>
-      <button id="btn-toggle-detail-pw" class="btn-ghost btn-sm" type="button">${state.showPassword ? "Ocultar" : "Mostrar"}</button>
-      <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.password)}" data-label="Senha" type="button">Copiar</button>
-    </div>`);
+  if (entry.password) {
+    rows.push(`
+      <div class="info-row">
+        <span class="info-label">Senha</span>
+        <span class="info-val mono selectable">${pwDisplay}</span>
+        <span class="muted" style="font-size:11.5px;">${Math.round(entry.entropyBits)} bits · ${escapeHtml(entry.strength)}</span>
+        <button id="btn-toggle-detail-pw" class="btn-ghost btn-sm" type="button">${state.showPassword ? "Ocultar" : "Mostrar"}</button>
+        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.password)}" data-msg="Senha copiada" aria-label="Copiar senha" type="button">Copiar</button>
+      </div>`);
+  }
   if (entry.url) {
     rows.push(`
       <div class="info-row">
         <span class="info-label">URL</span>
         <span class="info-val selectable">${escapeHtml(entry.url)}</span>
-        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.url)}" data-label="URL" type="button">Copiar</button>
+        <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(entry.url)}" data-msg="URL copiada" aria-label="Copiar URL" type="button">Copiar</button>
       </div>`);
   }
 
@@ -380,7 +457,7 @@ function renderDetail() {
                <div class="info-row">
                  <span class="info-label num">${escapeHtml(h.changedAt)}</span>
                  <span class="info-val mono">••••••••</span>
-                 <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(h.password)}" data-label="Senha anterior" type="button">Copiar</button>
+                 <button class="btn-ghost btn-sm copy-btn" data-copy="${escapeHtml(h.password)}" data-msg="Senha anterior copiada" aria-label="Copiar senha anterior" type="button">Copiar</button>
                </div>`
              )
              .join("")}
@@ -394,7 +471,7 @@ function renderDetail() {
         <div class="detail-avatar">${initial}</div>
         <div>
           <h2>${escapeHtml(entry.title)}</h2>
-          <span class="muted" style="font-size:12.5px;">${escapeHtml(entry.category)} · Atualizado em ${escapeHtml(entry.updatedAt)}</span>
+          <span class="muted" style="font-size:12.5px;">${escapeHtml(categoryLabel(entry.category))} · Atualizado em ${escapeHtml(entry.updatedAt)}</span>
         </div>
       </div>
       <div class="detail-actions">
@@ -405,7 +482,7 @@ function renderDetail() {
     </div>
 
     ${totpHtml}
-    <div class="info-group">${rows.join("")}</div>
+    ${rows.length ? `<div class="info-group">${rows.join("")}</div>` : ""}
     ${tagsHtml}
     ${notesHtml}
     ${historyHtml}
@@ -416,11 +493,9 @@ function renderDetail() {
     renderDetail();
   });
 
-  $("btn-copy-totp")?.addEventListener("click", async () => {
+  $("btn-copy-totp")?.addEventListener("click", () => {
     const live = state.entries.find((e) => e.id === entry.id)?.totpLive ?? entry.totpLive;
-    await invoke("copy_secret", { secret: live.code, clearAfterSecs: 20 });
-    flashCopied($("btn-copy-totp"));
-    showToast("Código 2FA copiado (limpa em 20s)");
+    copy($("btn-copy-totp"), live.code, "Código 2FA copiado");
   });
 
   $("btn-entry-qr")?.addEventListener("click", async () => {
@@ -432,36 +507,31 @@ function renderDetail() {
       return;
     }
     const body = $("twofa-body");
-    $("modal-2fa").classList.remove("hidden");
+    $("twofa-title").textContent = "Código 2FA em outro aparelho";
+    openModal("modal-2fa");
     body.innerHTML = `
-      <p class="muted" style="font-size:13px;">Escaneie este QR Code no <b>Google Authenticator</b> para adicionar <b>${escapeHtml(entry.title)}</b>:</p>
+      <p class="muted" style="font-size:13px;">Escaneie este QR code no seu autenticador para adicionar <b>${escapeHtml(entry.title)}</b>:</p>
       <div class="qr-box">${setup.qrSvg}</div>
       <div class="field">
-        <span>Segredo Base32</span>
+        <label for="entry-2fa-sec">Segredo</label>
         <div class="input-group">
-          <input type="text" value="${escapeHtml(setup.secret)}" readonly class="selectable" />
+          <input id="entry-2fa-sec" type="text" value="${escapeHtml(setup.secret)}" readonly class="selectable mono" />
           <button id="btn-copy-entry-sec" class="btn-ghost btn-sm" type="button">Copiar</button>
         </div>
       </div>
       <div class="modal-foot">
         <button class="btn-primary modal-close" data-close="modal-2fa" type="button">Fechar</button>
       </div>`;
-    $("btn-copy-entry-sec").addEventListener("click", async () => {
-      await invoke("copy_secret", { secret: setup.secret, clearAfterSecs: 20 });
-      flashCopied($("btn-copy-entry-sec"));
-      showToast("Segredo copiado");
-    });
+    $("btn-copy-entry-sec").addEventListener("click", () =>
+      copy($("btn-copy-entry-sec"), setup.secret, "Segredo copiado")
+    );
     body.querySelector(".modal-close")?.addEventListener("click", () => {
       closeModal("modal-2fa");
     });
   });
 
   $("detail-card").querySelectorAll(".copy-btn").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      await invoke("copy_secret", { secret: btn.dataset.copy, clearAfterSecs: 20 });
-      flashCopied(btn);
-      showToast(`${btn.dataset.label} copiado (limpa em 20s)`);
-    });
+    btn.addEventListener("click", () => copy(btn, btn.dataset.copy, btn.dataset.msg));
   });
 
   $("btn-fav-entry")?.addEventListener("click", async () => {
@@ -471,27 +541,61 @@ function renderDetail() {
 
   $("btn-edit-entry")?.addEventListener("click", () => openEntryModal(entry));
 
-  $("btn-del-entry")?.addEventListener("click", async () => {
-    const ok = await dialog.confirm(`Excluir permanentemente "${entry.title}"?`, {
-      title: "Byte Vault",
-      kind: "warning",
-    });
-    if (ok) {
-      await busy($("btn-del-entry"), async () => {
-        $("detail-card").classList.add("leaving");
-        await invoke("delete_entry", { id: entry.id });
-        await sleep(220);
-        $("detail-card").classList.remove("leaving");
-        state.selectedId = null;
-        await loadDashboard();
-      });
-      showToast("Credencial excluída.");
-    }
+  $("btn-del-entry")?.addEventListener("click", () => {
+    $("delete-title").textContent = `Excluir “${entry.title}”?`;
+    $("btn-confirm-delete").textContent = `Excluir ${entry.title}`;
+    $("btn-confirm-delete").onclick = () => deleteEntry(entry.id);
+    openModal("modal-delete");
   });
 }
 
+async function deleteEntry(id) {
+  await busy($("btn-confirm-delete"), async () => {
+    try {
+      await invoke("delete_entry", { id });
+    } catch (err) {
+      showToast(String(err));
+      return;
+    }
+    closeModal("modal-delete");
+    $("detail-card").classList.add("leaving");
+    await sleep(220);
+    $("detail-card").classList.remove("leaving");
+    state.selectedId = null;
+    await loadDashboard();
+    showToast("Credencial excluída.");
+  });
+}
+
+// Fields each category asks for; the others wait in "Mais campos".
+const CATEGORY_FIELDS = {
+  Login: ["email", "username", "password", "url", "tags", "totp", "notes"],
+  Email: ["email", "password", "url", "tags", "totp", "notes"],
+  Card: ["password", "tags", "notes"],
+  "API Key": ["username", "password", "url", "tags", "notes"],
+  Note: ["tags", "notes"],
+  Other: ["email", "username", "password", "url", "tags", "totp", "notes"],
+};
+const ENTRY_FIELDS = CATEGORY_FIELDS.Other;
+
+function layoutEntryFields() {
+  const used = CATEGORY_FIELDS[$("ef-category").value] ?? ENTRY_FIELDS;
+  let extras = 0;
+  let filled = false;
+  ENTRY_FIELDS.forEach((name) => {
+    const field = document.querySelector(`#entry-form [data-field="${name}"]`);
+    const extra = !used.includes(name);
+    $(extra ? "ef-more-body" : "ef-main").append(field);
+    if (!extra) return;
+    extras += 1;
+    filled ||= Boolean(field.querySelector("input, textarea").value);
+  });
+  $("ef-more").classList.toggle("hidden", extras === 0);
+  $("ef-more").open = filled; // never hide data that is already there
+}
+
 function openEntryModal(entry = null) {
-  $("modal-entry-title").innerHTML = entry ? `${ico("edit")}Editar Credencial` : `${ico("plus")}Nova Credencial`;
+  $("modal-entry-title").innerHTML = entry ? `${ico("edit")}Editar credencial` : `${ico("plus")}Nova credencial`;
   $("ef-id").value = entry?.id ?? "";
   $("ef-title").value = entry?.title ?? "";
   $("ef-category").value = entry?.category ?? "Login";
@@ -499,15 +603,15 @@ function openEntryModal(entry = null) {
   $("ef-email").value = entry?.email ?? "";
   $("ef-username").value = entry?.username ?? "";
   $("ef-password").value = entry?.password ?? "";
-  $("ef-password").type = "password";
-  document.querySelector('.toggle-pw[data-target="ef-password"]').innerHTML = ico("eye");
+  setPwVisible("ef-password", false);
   $("ef-url").value = entry?.url ?? "";
   $("ef-tags").value = entry?.tags?.join(", ") ?? "";
   $("ef-totp").value = entry?.totpSecret ?? "";
   $("ef-notes").value = entry?.notes ?? "";
   $("ef-favorite").checked = Boolean(entry?.favorite);
-  $("ef-error").classList.add("hidden");
-  $("modal-entry").classList.remove("hidden");
+  clearError("ef-error");
+  layoutEntryFields();
+  openModal("modal-entry");
   $("ef-title").focus();
 }
 
@@ -524,69 +628,111 @@ async function refreshGenerator() {
   $("gen-strength").textContent = `Entropia: ${Math.round(res.entropyBits)} bits · ${res.strength}`;
 }
 
-async function open2faModal() {
-  const body = $("twofa-body");
-  $("modal-2fa").classList.remove("hidden");
-  if (state.vaultStatus?.vault2faEnabled) {
-    body.innerHTML = `
-      <div class="badge-info">A autenticação em dois fatores (TOTP) do cofre está <b>ATIVADA</b>.</div>
-      <p class="muted" style="font-size:13px;">Códigos de recuperação restantes: <b>${state.vaultStatus.recoveryCodesRemaining}</b></p>
+function showDisable2fa() {
+  $("twofa-title").textContent = "Desligar o 2FA do cofre?";
+  $("twofa-body").innerHTML = `
+    <form id="disable-2fa-form" class="auth-form">
+      <p class="muted">O cofre vai abrir só com a senha mestra${state.vaultStatus.requiresKeyfile ? " e o arquivo-chave" : ""}. Os códigos de recuperação deixam de valer.</p>
+      <label class="field">
+        <span>Código 2FA atual</span>
+        <input id="disable-2fa-code" class="mono" type="text" placeholder="000000 ou ABCD-EFGH-IJKL" autocomplete="one-time-code" required />
+      </label>
+      <div id="disable-2fa-err" class="form-error hidden" role="alert"></div>
       <div class="modal-foot">
-        <button id="btn-disable-2fa" class="btn-danger" type="button">Desativar 2FA do Cofre</button>
-      </div>`;
-    $("btn-disable-2fa").addEventListener("click", async () => {
-      await invoke("disable_2fa");
+        <button id="btn-cancel-disable" class="btn-ghost" type="button">Cancelar</button>
+        <button class="btn-danger" type="submit">Desligar 2FA</button>
+      </div>
+    </form>`;
+  $("btn-cancel-disable").addEventListener("click", () => closeModal("modal-2fa"));
+  $("disable-2fa-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    busy(e.target.querySelector('[type="submit"]'), async () => {
+      clearError("disable-2fa-err");
+      try {
+        await invoke("disable_2fa", { code: $("disable-2fa-code").value });
+      } catch (err) {
+        showError("disable-2fa-err", err, $("disable-2fa-code"));
+        return;
+      }
       closeModal("modal-2fa");
       await loadDashboard();
-      showToast("2FA do cofre desativado.");
+      showToast("2FA do cofre desligado.");
     });
+  });
+  $("disable-2fa-code").focus();
+}
+
+async function open2faModal() {
+  const body = $("twofa-body");
+  $("twofa-title").textContent = "2FA do cofre";
+  if (state.vaultStatus?.vault2faEnabled) {
+    body.innerHTML = `
+      <p>O 2FA do cofre está <b>ligado</b>. Para abrir, o app pede a senha mestra e um código 2FA.</p>
+      <p class="muted" style="font-size:13px;">Códigos de recuperação restantes: <b>${state.vaultStatus.recoveryCodesRemaining}</b></p>
+      <div class="modal-foot">
+        <button id="btn-disable-2fa" class="btn-danger" type="button">Desligar 2FA</button>
+      </div>`;
+    $("btn-disable-2fa").addEventListener("click", showDisable2fa);
+    openModal("modal-2fa");
     return;
   }
 
   const setup = await invoke("begin_enable_2fa");
+  openModal("modal-2fa");
   body.innerHTML = `
-    <p class="muted" style="font-size:13px;">Escaneie o QR Code abaixo no seu aplicativo autenticador (Google Authenticator, Aegis, Ente Auth, etc.):</p>
+    <p class="muted" style="font-size:13px;">Escaneie o QR code no seu autenticador (Google Authenticator, Aegis, Ente Auth etc.):</p>
     <div class="qr-box">${setup.qrSvg}</div>
     <div class="field">
-      <span>Segredo Manual (Base32)</span>
+      <label for="vault-2fa-sec">Ou digite o segredo</label>
       <div class="input-group">
-        <input type="text" value="${escapeHtml(setup.secret)}" readonly class="selectable" />
+        <input id="vault-2fa-sec" type="text" value="${escapeHtml(setup.secret)}" readonly class="selectable mono" />
         <button id="btn-copy-2fa-sec" class="btn-ghost btn-sm" type="button">Copiar</button>
       </div>
     </div>
     <label class="field">
       <span>Digite o código de 6 dígitos para confirmar</span>
-      <input id="confirm-2fa-code" type="text" placeholder="000000" maxlength="6" />
+      <input id="confirm-2fa-code" class="mono" type="text" placeholder="000000" maxlength="6" />
     </label>
-    <div id="twofa-err" class="form-error hidden"></div>
+    <div id="twofa-err" class="form-error hidden" role="alert"></div>
     <div class="modal-foot">
-      <button id="btn-confirm-2fa" class="btn-primary" type="button">Verificar e Ativar</button>
+      <button id="btn-confirm-2fa" class="btn-primary" type="button">Ativar 2FA</button>
     </div>`;
 
-  $("btn-copy-2fa-sec").addEventListener("click", async () => {
-    await invoke("copy_secret", { secret: setup.secret, clearAfterSecs: 20 });
-    flashCopied($("btn-copy-2fa-sec"));
-    showToast("Segredo copiado");
-  });
+  $("btn-copy-2fa-sec").addEventListener("click", () =>
+    copy($("btn-copy-2fa-sec"), setup.secret, "Segredo copiado")
+  );
 
   $("btn-confirm-2fa").addEventListener("click", () => busy($("btn-confirm-2fa"), async () => {
     try {
       const codes = await invoke("confirm_enable_2fa", { code: $("confirm-2fa-code").value });
       body.innerHTML = `
-        <div class="badge-info">${ico("check")}2FA ativado com sucesso! Guarde estes códigos de recuperação de uso único:</div>
+        <div class="badge-info">${ico("check")}2FA ligado. Guarde estes códigos de recuperação: cada um vale uma vez e eles não aparecem de novo.</div>
         <div class="recovery-grid selectable">${codes.map((c) => `<div>${escapeHtml(c)}</div>`).join("")}</div>
         <div class="modal-foot">
           <button id="btn-2fa-done" class="btn-primary" type="button">Concluir</button>
         </div>`;
-      $("btn-2fa-done").addEventListener("click", async () => {
-        closeModal("modal-2fa");
-        await loadDashboard();
-      });
+      $("btn-2fa-done").addEventListener("click", () => closeModal("modal-2fa"));
+      $("btn-2fa-done").focus();
+      await loadDashboard();
     } catch (err) {
-      $("twofa-err").textContent = err;
-      $("twofa-err").classList.remove("hidden");
+      showError("twofa-err", err, $("confirm-2fa-code"));
     }
   }));
+}
+
+// ---------- New version notice ----------
+const UPDATE_KEY = "checkUpdates";
+
+async function checkUpdate() {
+  const buttons = document.querySelectorAll(".update-btn");
+  buttons.forEach((b) => b.classList.add("hidden"));
+  if (!$("update-toggle").checked) return;
+  const version = await invoke("check_update").catch(() => null);
+  if (!version || !$("update-toggle").checked) return;
+  buttons.forEach((b) => {
+    b.textContent = `Baixar versão ${version}`;
+    b.classList.remove("hidden");
+  });
 }
 
 // ---------- Wire up events ----------
@@ -598,16 +744,44 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Password visibility toggles
   document.querySelectorAll(".toggle-pw").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const input = $(btn.dataset.target);
-      input.type = input.type === "password" ? "text" : "password";
-      btn.innerHTML = ico(input.type === "password" ? "eye" : "eye-off");
-    });
+    btn.addEventListener("click", () => setPwVisible(btn.dataset.target, $(btn.dataset.target).type === "password"));
   });
 
   // Modal close buttons
   document.querySelectorAll(".modal-close").forEach((btn) => {
     btn.addEventListener("click", () => closeModal(btn.dataset.close));
+  });
+
+  document.querySelectorAll("dialog").forEach((el) => {
+    el.addEventListener("cancel", (e) => {
+      e.preventDefault(); // Esc: close through closeModal so the exit animation plays
+      closeModal(el.id);
+    });
+    el.addEventListener("close", () => {
+      el.classList.remove("closing");
+      document.body.append($("toast"));
+      $(el.dataset.opener)?.focus(); // by id: the opener may have been re-rendered
+    });
+  });
+
+  $("update-toggle").checked = localStorage.getItem(UPDATE_KEY) !== "off";
+  $("update-toggle").addEventListener("change", (e) => {
+    localStorage.setItem(UPDATE_KEY, e.target.checked ? "on" : "off");
+    checkUpdate();
+  });
+  document.querySelectorAll(".update-btn").forEach((b) =>
+    b.addEventListener("click", () => invoke("open_download_page").catch((err) => showToast(String(err))))
+  );
+  checkUpdate();
+
+  $("ef-category").addEventListener("change", layoutEntryFields);
+  // A field that fails validation inside the closed "Mais campos" must be reachable.
+  $("ef-more").addEventListener("invalid", () => ($("ef-more").open = true), true);
+
+  $("create-pw").addEventListener("input", async () => {
+    const password = $("create-pw").value;
+    const text = password ? await invoke("password_strength", { password }) : "";
+    if ($("create-pw").value === password) $("create-strength").textContent = text;
   });
 
   // Switch vault
@@ -637,13 +811,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const pw = $("create-pw").value;
     const confirm = $("create-pw-confirm").value;
     if (pw !== confirm) {
-      $("create-error").textContent = "As senhas não conferem.";
-      $("create-error").classList.remove("hidden");
+      showError("create-error", "As senhas não conferem.", $("create-pw-confirm"));
       return;
     }
     const btn = e.submitter ?? $("create-form").querySelector('[type="submit"]');
     await busy(btn, async () => { try {
-      $("create-error").classList.add("hidden");
+      clearError("create-error");
       $("auth-view").classList.add("working");
       const setup2fa = $("create-enable-2fa").checked;
       await invoke("create_vault", {
@@ -654,16 +827,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       $("create-pw-confirm").value = "";
       await leaveView("auth-view");
       await refreshAuthScreen();
-      showToast("Cofre criado com sucesso!");
+      showToast("Cofre criado.");
       if (setup2fa) {
         await open2faModal();
       }
     } catch (err) {
-      $("create-error").textContent = err;
-      $("create-error").classList.remove("hidden");
+      showError("create-error", err);
     } finally {
       $("auth-view").classList.remove("working");
-    } });
+    } }, "Criando cofre");
   });
 
   // Unlock vault submit
@@ -671,7 +843,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     e.preventDefault();
     const btn = e.submitter ?? $("unlock-form").querySelector('[type="submit"]');
     await busy(btn, async () => { try {
-      $("unlock-error").classList.add("hidden");
+      clearError("unlock-error");
       $("auth-view").classList.add("working");
       const res = await invoke("unlock_vault", {
         password: $("unlock-pw").value,
@@ -681,7 +853,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (res.status === "needs_2fa") {
         $("unlock-2fa-group").classList.remove("hidden");
         $("unlock-2fa").focus();
-        $("unlock-error").classList.add("hidden");
         return;
       }
       $("unlock-pw").value = "";
@@ -689,14 +860,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       await leaveView("auth-view");
       await refreshAuthScreen();
     } catch (err) {
-      $("unlock-error").textContent = err;
-      $("unlock-error").classList.remove("hidden");
+      const msg = String(err);
+      const field = msg.startsWith("Senha") ? "unlock-pw" : msg.includes("2FA") ? "unlock-2fa" : "unlock-keyfile";
+      showError("unlock-error", msg, $(field));
       replayAnim($("unlock-form"));
       $("unlock-form").classList.add("shake");
       setTimeout(() => $("unlock-form").classList.remove("shake"), 450);
     } finally {
       $("auth-view").classList.remove("working");
-    } });
+    } }, "Abrindo cofre");
   });
 
   // Sidebar filters
@@ -747,10 +919,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       closeModal("modal-entry");
       state.selectedId = saved.id;
       await loadDashboard();
-      showToast("Credencial salva com segurança.");
+      showToast("Credencial salva.");
     } catch (err) {
-      $("ef-error").textContent = err;
-      $("ef-error").classList.remove("hidden");
+      showError("ef-error", err);
     } });
   });
 
@@ -764,13 +935,13 @@ document.addEventListener("DOMContentLoaded", async () => {
       excludeAmbiguous: false,
     });
     $("ef-password").value = res.password;
-    $("ef-password").type = "text";
+    setPwVisible("ef-password", true);
   });
 
   // Generator modal
   $("nav-generator").addEventListener("click", async () => {
-    $("modal-gen").classList.remove("hidden");
     await refreshGenerator();
+    openModal("modal-gen");
   });
   $("gen-len").addEventListener("input", () => {
     $("gen-len-val").textContent = $("gen-len").value;
@@ -780,11 +951,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     $(id).addEventListener("change", refreshGenerator)
   );
   $("btn-gen-regen").addEventListener("click", refreshGenerator);
-  $("btn-gen-copy").addEventListener("click", async () => {
-    await invoke("copy_secret", { secret: $("gen-output").textContent, clearAfterSecs: 20 });
-    flashCopied($("btn-gen-copy"));
-    showToast("Senha gerada copiada (limpa em 20s)");
-  });
+  $("btn-gen-copy").addEventListener("click", () =>
+    copy($("btn-gen-copy"), $("gen-output").textContent, "Senha copiada")
+  );
 
   // Vault 2FA modal
   $("nav-2fa").addEventListener("click", open2faModal);
@@ -800,7 +969,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await invoke("lock_vault");
       await leaveView("app-view");
       await refreshAuthScreen();
-      showToast("Cofre bloqueado automaticamente por inatividade.");
+      showToast("Cofre bloqueado: 5 minutos sem uso.");
       return;
     }
     const sel = state.entries.find((e) => e.id === state.selectedId);

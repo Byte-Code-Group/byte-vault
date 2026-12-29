@@ -3,48 +3,64 @@ use thiserror::Error;
 /// Unified error type for Byte Vault operations.
 #[derive(Debug, Error)]
 pub enum VaultError {
-    #[error("I/O error: {0}")]
+    #[error("Erro de leitura ou gravação: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("Serialization error: {0}")]
+    #[error("Dados do cofre em formato inválido: {0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("Cryptographic error: {0}")]
+    #[error("Erro de criptografia: {0}")]
     Crypto(String),
 
-    #[error("Invalid vault header: {0}")]
+    #[error("Arquivo de cofre inválido: {0}")]
     InvalidHeader(String),
 
-    #[error("Decryption failed: invalid master password, keyfile, or corrupted vault")]
+    #[error("Senha mestra incorreta.")]
     DecryptionFailed,
 
-    #[error("This vault requires a keyfile in addition to the master password")]
+    #[error("Este cofre também pede o arquivo-chave.")]
     KeyfileRequired,
 
-    #[error("Invalid keyfile: {0}")]
+    #[error("Arquivo-chave inválido: {0}")]
     KeyfileInvalid(String),
 
-    #[error("Two-factor authentication code is required to unlock this vault")]
+    #[error("Este cofre pede um código 2FA.")]
     TotpRequired,
 
-    #[error("Invalid two-factor authentication or recovery code")]
+    #[error("Código 2FA incorreto.")]
     TotpInvalid,
 
-    #[error("Invalid TOTP configuration or otpauth URI: {0}")]
+    #[error("Segredo 2FA inválido: {0}")]
     InvalidTotpUri(String),
 
-    #[error("Entry not found: {0}")]
+    #[error("Credencial não encontrada: {0}")]
     EntryNotFound(String),
 
-    #[error("Vault already exists at {0}")]
+    #[error("Já existe um arquivo em {0}")]
     VaultAlreadyExists(String),
 
-    #[error("Vault not found at {0}. Run `byte-vault init` first.")]
+    #[error("Nenhum cofre em {0}. Crie um com `byte-vault init`.")]
     VaultNotFound(String),
 
-    #[error("Clipboard error: {0}")]
+    #[error("Não foi possível copiar: {0}")]
     Clipboard(String),
 
-    #[error("Operation cancelled by user")]
+    #[error("Operação cancelada.")]
     Cancelled,
+
+    #[error("{0}")]
+    InvalidInput(String),
+}
+
+impl VaultError {
+    /// Message for a failed unlock. A wrong keyfile fails exactly like a wrong password,
+    /// so vaults that use one must name both.
+    pub fn unlock_message(&self, requires_keyfile: bool) -> String {
+        match self {
+            Self::DecryptionFailed if requires_keyfile => {
+                "Senha mestra ou arquivo-chave incorreto.".into()
+            }
+            other => other.to_string(),
+        }
+    }
 }

@@ -85,18 +85,18 @@ impl VaultHeader {
     pub fn from_bytes(data: &[u8]) -> Result<Self, VaultError> {
         if data.len() < HEADER_LEN {
             return Err(VaultError::InvalidHeader(
-                "file is shorter than 74-byte header".into(),
+                "o arquivo está incompleto".into(),
             ));
         }
         if data[0..4] != VAULT_MAGIC {
             return Err(VaultError::InvalidHeader(
-                "invalid magic bytes (not a Byte Vault file)".into(),
+                "não é um cofre do Byte Vault".into(),
             ));
         }
         let version = data[4];
         if version != VAULT_FORMAT_VERSION {
             return Err(VaultError::InvalidHeader(format!(
-                "unsupported vault format version {version}"
+                "versão {version} não suportada"
             )));
         }
         let flags = data[5];
@@ -107,7 +107,9 @@ impl VaultHeader {
         let p_cost = u32::from_le_bytes(data[14..18].try_into().unwrap());
 
         if m_cost < 8 || t_cost < 1 || p_cost < 1 {
-            return Err(VaultError::InvalidHeader("invalid KDF parameters".into()));
+            return Err(VaultError::InvalidHeader(
+                "parâmetros do Argon2id inválidos".into(),
+            ));
         }
 
         let mut salt = [0u8; 32];
